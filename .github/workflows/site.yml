@@ -2,6 +2,8 @@ name: Site
 on:
   push: { branches: [main] }
   workflow_dispatch:
+  # While the Pages source is a branch, GitHub also builds the whole repository and puts that online. This puts the app back afterwards.
+  workflow_run: { workflows: [pages-build-deployment], types: [completed] }
 permissions: { contents: read, pages: write, id-token: write }
 concurrency: { group: pages, cancel-in-progress: true }
 jobs:
