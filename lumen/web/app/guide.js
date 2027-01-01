@@ -21,7 +21,7 @@ function inline(text) {
 /** The few parts of Markdown that the guide uses: headings, paragraphs, lists, tables, code and figures. */
 export function markdown(text) {
   const out = [];
-  for (const block of text.replace(/\r/g, '').split(/\n(?=```)|(?<=\n```)\n/).flatMap((b) => (b.startsWith('```') ? [b] : b.split(/\n{2,}/)))) {
+  for (const block of text.replace(/\r/g, '').split(/^(```[\s\S]*?^```)$/m).flatMap((b) => (b.startsWith('```') ? [b] : b.split(/\n{2,}/)))) {
     const b = block.trim(), lines = b.split('\n');
     if (!b || b === '```') continue;
     if (b.startsWith('```')) { out.push(el('pre', {}, el('code', {}, lines.slice(1).filter((l) => l !== '```').join('\n')))); continue; }

@@ -1,5 +1,5 @@
 """Each analysis against a known answer or an independent calculation."""
-import numpy as np, pandas as pd, pytest
+import anndata as ad, numpy as np, pandas as pd, pytest
 from scipy import sparse, stats
 
 import lumen as lm
@@ -150,3 +150,24 @@ def test_tiles_keep_position_and_color():
     t = images.cut_tiles(im, [[40, 30]], 20, 10)[0]
     assert np.allclose(t[:, :, 0], 30.5 + 2 * np.arange(10) + 0.0, atol=1e-3) and np.allclose(t[0, 0], [30.5, 20.5, 9])
     assert (images.cut_tiles(im, [[500, 500]], 20, 10) == 255).all()
+
+
+def test_command_line_and_version(tmp_path):
+    from pathlib import Path
+
+    from lumen.__main__ import main
+
+    assert f"VERSION = '{lm.__version__}'" in Path(lm.__file__).with_name("web").joinpath("app/content.js").read_text()
+    r = np.random.default_rng(0)
+    x, rate = r.uniform(0, 1000, (600, 2)), np.full((600, 80), 2.0)
+    rate[x[:, 0] < 500, :30] = 9
+    a = ad.AnnData(r.poisson(rate).astype("float32"), obsm={"spatial": x})
+    a.write_h5ad(tmp_path / "a.h5ad")
+    main(["run", str(tmp_path / "a.h5ad"), str(tmp_path / "out")])
+    assert ad.read_h5ad(tmp_path / "out/result.h5ad").obs["Cluster"].nunique() > 1
+    genes = pd.read_csv(tmp_path / "out/spatial_genes.csv")["gene"][:30]
+    assert sum(int(g) < 30 for g in genes) > 27
+    a.X = a.X + 0.5
+    a.write_h5ad(tmp_path / "b.h5ad")
+    with pytest.raises(SystemExit, match="raw counts"):
+        main(["run", str(tmp_path / "b.h5ad"), str(tmp_path / "out")])

@@ -5,10 +5,11 @@ Lumen computes an analysis from your counts on your own device and shows each st
 | You want to | Use |
 |---|---|
 | Analyze your own section or samples without installing anything | Lumen |
+| Run the same analysis on many sections, or inside a closed network | Lumen in a [container](server.md) |
 | Show finished results to others on a website | [Vitessce](https://vitessce.io) |
 | Look at very large microscopy images with many channels | [Vitessce](https://vitessce.io) or [TissUUmaps](https://tissuumaps.github.io) |
 | Analyze single cells without positions in the browser | [kana](https://github.com/kanaverse/kana), which also runs on your device |
-| Write your own methods, or run on a cluster | [Scanpy](https://scanpy.readthedocs.io) and [Squidpy](https://squidpy.readthedocs.io) in Python, or Seurat and Giotto in R |
+| Write your own methods | [Scanpy](https://scanpy.readthedocs.io) and [Squidpy](https://squidpy.readthedocs.io) in Python, or Seurat and Giotto in R |
 | Segment cells from images | Cellpose, StarDist or Baysor. Then open their result in Lumen |
 
 ## Work with them together

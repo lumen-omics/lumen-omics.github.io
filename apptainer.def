@@ -1,0 +1,27 @@
+Bootstrap: docker
+From: python:3.12-slim
+
+# Lumen for a cluster without Docker.
+#   apptainer build lumen.sif apptainer.def
+#   apptainer run lumen.sif serve                         the app at http://localhost:8080
+#   apptainer run lumen.sif run section.h5ad results      a whole analysis without a screen
+
+%files
+    pyproject.toml /opt/lumen/pyproject.toml
+    README.md /opt/lumen/README.md
+    LICENSE /opt/lumen/LICENSE
+    THIRD_PARTY.md /opt/lumen/THIRD_PARTY.md
+    lumen /opt/lumen/lumen
+
+%post
+    pip install --no-cache-dir -e "/opt/lumen[images]"
+
+%environment
+    export PYTHONDONTWRITEBYTECODE=1 PYTHONNOUSERSITE=1
+
+%runscript
+    exec lumen "$@"
+
+%labels
+    Source https://github.com/lumen-omics/lumen-omics.github.io
+    License MIT

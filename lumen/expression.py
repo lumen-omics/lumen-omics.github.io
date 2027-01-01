@@ -233,7 +233,7 @@ def leiden_labels(graph, resolution=1.0, seed=0, iterations=4):
         K.compact(n, comm, n, np.empty(n, "i4"))
         while True:
             m = g.n
-            deg = np.add.reduceat(np.append(g.w, 0).astype("f8"), g.ip[:-1]) if len(g.w) else np.zeros(m)
+            deg = np.add.reduceat(np.append(g.w, g.w.dtype.type(0)).astype("f8"), g.ip[:-1]) if len(g.w) else np.zeros(m)
             deg[g.degree == 0] = 0
             deg = np.ascontiguousarray(deg)
             tot = np.bincount(comm, deg, m).astype("f8")

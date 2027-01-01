@@ -326,6 +326,23 @@ void main() {
   if (flags.x > 0.5) c = mix(c * (1.0 - 0.38 * min(d * d, 1.0)), tint.rgb, fog * 0.62);
   o = vec4(c, a * flags.z);
 }`],
+  // The same small round points, flat views only: one corner per cell instead of four, and no depth written by hand. Much faster without a graphics card.
+  dot: [`${HEAD}
+layout(location=0) in vec3 p; layout(location=1) in vec4 c;
+flat out vec3 color; flat out float r;
+void main() {
+  vec4 at = m * vec4(p, 1.0);
+  r = max(v.w * v.z / at.w, 0.75);
+  gl_Position = c.a == 0.0 ? vec4(2.0, 2.0, 2.0, 1.0) : vec4(at.xy, ((1.0 - c.a * 0.5) * 0.98 * 2.0 - 1.0) * at.w, at.w);
+  gl_PointSize = 2.0 * (r + 1.0); color = c.rgb;
+}`, `${HEAD}
+flat in vec3 color; flat in float r; out vec4 o;
+void main() {
+  float d = length(gl_PointCoord * 2.0 - 1.0) * (1.0 + 1.0 / r), w = 1.0 / r;
+  float a = w > 0.7 ? 1.0 - step(1.2, d) : 1.0 - smoothstep(1.0 - w * 0.5, 1.0 + w * 0.5, d);
+  if (a <= 0.01) discard;
+  o = vec4(color, a * flags.z);
+}`],
   quad: [`${HEAD}
 out vec2 uv;
 void main() {
@@ -348,7 +365,8 @@ void main() {
 class GL {
   constructor(canvas) {
     const gl = (this.gl = canvas.getContext('webgl2', { antialias: true, alpha: false, preserveDrawingBuffer: false }));
-    if (!gl) throw Error('Too many views are open for this browser.');
+    if (!gl) throw Object.assign(Error(GL.any ? 'Too many views are open for this browser. Close one and try again.' : 'This browser cannot draw the cells, because WebGL 2 is switched off. Turn on graphics acceleration in the browser settings. The analyses and tables work without it.'), { drawing: true });
+    GL.any = true;
     this.buf = {};
     this.prog = {};
     for (const [name, [vs, fs]] of Object.entries(GLSL)) {
@@ -387,11 +405,12 @@ class GL {
     for (let i = 0; i < 3; i++) gl.disableVertexAttribArray(i);
     if (s.hasImage && o.image > 0 && !o.three) { gl.depthMask(false); this.use('quad', u); gl.bindTexture(gl.TEXTURE_2D, this.tex); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); gl.depthMask(true); }
     if (s.n && this.buf.col && o.opacity !== 0) {
-      this.use('point', u);
+      const dot = !o.three && !o.tiles && o.size * o.unit < 6, step = dot ? 0 : 1;
+      this.use(dot ? 'dot' : 'point', u);
       gl.enable(gl.SAMPLE_ALPHA_TO_COVERAGE);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.pos); this.attribute(0, 3, gl.FLOAT, false, 12, 0, 1);
-      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.col); this.attribute(1, 4, gl.UNSIGNED_BYTE, true, 4, 0, 1);
-      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.n);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.pos); this.attribute(0, 3, gl.FLOAT, false, 12, 0, step);
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.buf.col); this.attribute(1, 4, gl.UNSIGNED_BYTE, true, 4, 0, step);
+      if (dot) gl.drawArrays(gl.POINTS, 0, s.n); else gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, s.n);
       gl.disable(gl.SAMPLE_ALPHA_TO_COVERAGE);
     }
     if (s.meshes.size) {

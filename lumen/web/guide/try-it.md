@@ -15,7 +15,8 @@ This test takes about 20 minutes. It needs a computer with a current browser and
 
 ## What to send back
 
-- Technology, number of cells and genes, browser and computer
+- Technology, number of cells and genes
+- Browser with its version, computer, and the last words at the bottom right of the workspace, such as “Drawing with WebGPU”
 - The first step where you got stuck, or “none”
 - One result that matched what you know, and one that did not
 - What you would need before you used Lumen in your own work

@@ -144,6 +144,12 @@ For five methods, with equal results, the Blood code ran 1.1 to 3.3 times faster
 
 Some parts are slower than the original. Aligning six brains takes 8.6 s, where harmonypy takes 0.3 s. Scoring 486 transcription factors takes 1.5 s, where decoupler takes 0.7 s.
 
+Lumen was run in Chromium 159, Firefox 162 and WebKit 26, the engine of Safari, on Linux. It has not been tested in Safari itself yet.
+
+## Use it on a server or cluster
+
+A container for Docker or Apptainer holds the app, its examples and the Python package. See [run Lumen on a server or cluster](lumen/web/guide/server.md).
+
 ## Use it in Python
 
 ```

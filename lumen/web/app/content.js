@@ -38,3 +38,4 @@ export const REFERENCES = {
 
 /** True in a build that holds the reduced copy of Novae in models/. */
 export const NOVAE_COPY = false;
+export const VERSION = '2.0.0a3';

@@ -41,6 +41,7 @@ nav:
     - "Add results from other packages": other-packages.md
     - "Export figures and the script": figures.md
     - "Use Lumen in Python": python.md
+    - "Run Lumen on a server or cluster": server.md
     - "Read the results with care": reading.md
     - "Lumen and other tools": other-tools.md
     - "Test Lumen with us": try-it.md

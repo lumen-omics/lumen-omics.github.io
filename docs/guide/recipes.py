@@ -33,6 +33,7 @@ GROUPS = [
   dict(id="other-packages", title="Add results from other packages", text="BANKSY, CellCharter, cell2location, CellTypist and more.", example="starmap", steps=[["set", "BANKSY domain"], ["agree", {"a": "BANKSY domain", "b": "CellCharter domain"}]], shots={"1": "tissue", "3": "matrix"}, more=[[["set", "CellCharter domain"]], {"2": "tissue"}]),
   dict(id="figures", title="Export figures and the script", text="Vector figures at journal size, tables and Python code."),
   dict(id="python", title="Use Lumen in Python", text="The same methods in a notebook or on a cluster."),
+  dict(id="server", title="Run Lumen on a server or cluster", text="Containers for closed networks, shared servers and many sections."),
   dict(id="reading", title="Read the results with care", text="What each number means and what it cannot show."),
   dict(id="other-tools", title="Lumen and other tools", text="What Lumen is for, and when another tool fits better."),
   dict(id="try-it", title="Test Lumen with us", text="A 20-minute test for labs that want to help."),

@@ -8,7 +8,7 @@ import { KINDS, popover, conditionOf } from './views.js';
 import { MARKERS, parseLists, guessList, parseRegions, guessRegions } from './markers.js';
 import { exportFigure } from './figure.js';
 import { guide } from './guide.js';
-import { EXAMPLES, REFERENCES, NOVAE_COPY } from './content.js';
+import { VERSION, EXAMPLES, REFERENCES, NOVAE_COPY } from './content.js';
 
 const $ = (id) => document.getElementById(id), main = $('main');
 const store = { get: (k) => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
@@ -38,7 +38,7 @@ function header() {
 function theme(dark) { S.dark = dark; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; store.set('lumen-dark', dark ? '1' : ''); header(); if (S.data) repaint('theme', 'group'); }
 function notice() {
   put($('limits'), el('span', {}, el('b', {}, 'Research use only. Not for clinical use.'), el('span', { class: 'not-phone' }, ' Do not use Lumen for diagnosis, treatment or any decision about a patient.')), el('button', { type: 'button', class: 'plain', onclick: () => $('notice').showModal() }, 'Read more'));
-  put($('foot'), el('span', {}, 'Lumen is research software and not a medical device.'), el('span', { class: 'quiet' }, `Your files stay on your device. Drawing with ${backend}.`));
+  put($('foot'), el('span', {}, `Lumen ${VERSION} is research software and not a medical device.`), el('span', { class: 'quiet' }, `Your files stay on your device.${backend ? ` Drawing with ${backend}.` : ''}`));
   const d = $('notice');
   put(d, el('h2', { id: 'notice-title' }, 'Research use only. Not for clinical use.'), el('p', {}, 'Lumen is research software. It is not a medical device, it has not been validated for clinical use, and no authority has reviewed it. Do not use it, or anything it shows, for diagnosis, treatment or any decision about a patient. Names of cells, domains and pathways are suggestions from statistics and need checking by an expert.'), el('p', {}, el('b', {}, 'Your data stay with you.'), ' They are analyzed on your own device and are not uploaded.'), el('button', { type: 'button', class: 'main', onclick: () => { store.set('lumen-notice', '1'); d.close(); } }, 'I understand'));
   if (!store.get('lumen-notice')) { d.showModal(); d.addEventListener('cancel', (e) => e.preventDefault()); }
@@ -322,7 +322,9 @@ function ensureView(type, more = {}) {
 function remount(v) { const old = v.node; v.view?.free(); mount(v); old.replaceWith(v.node); measure(); }
 function mount(v, first) {
   const k = KINDS[v.spec.type], ready = !k.needs || k.needs();
-  v.view = ready ? k.make(v.spec) : { spec: v.spec, body: el('div', { class: 'body' }, el('div', { class: 'empty' }, el('p', {}, v.spec.type === 'embedding' ? 'No layout yet. “Clusters and layout” computes one from the expression.' : 'This view needs coordinates.'), v.spec.type === 'embedding' ? el('button', { type: 'button', class: 'main small', onclick: () => guard(() => run(STEPS.find((s) => s.id === 'cells'))) }, 'Compute it') : null)), tools: [], on() {}, resize() {}, free() {}, title: () => k.label };
+  let fault = null, view = null;
+  if (ready) try { view = k.make(v.spec); } catch (e) { if (!e.drawing) throw e; fault = e.message; }
+  v.view = view || (fault ? { spec: v.spec, body: el('div', { class: 'body' }, el('div', { class: 'empty' }, el('p', {}, fault))), title: () => k.label, tools: [], free() {}, on() {}, resize() {} } : { spec: v.spec, body: el('div', { class: 'body' }, el('div', { class: 'empty' }, el('p', {}, v.spec.type === 'embedding' ? 'No layout yet. “Clusters and layout” computes one from the expression.' : 'This view needs coordinates.'), v.spec.type === 'embedding' ? el('button', { type: 'button', class: 'main small', onclick: () => guard(() => run(STEPS.find((s) => s.id === 'cells'))) }, 'Compute it') : null)), tools: [], on() {}, resize() {}, free() {}, title: () => k.label });
   v.spec = v.view.spec;
   const title = el('h3', {}, v.view.title()), size = () => { v.node.style.setProperty('--w', v.spec.w); v.node.style.setProperty('--h', v.spec.h); };
   const pin = v.view.scene ? el('select', { class: 'pin', title: 'Color of this view', 'aria-label': 'Color of this view', onchange: (e) => { v.view.spec.color = parse(e.target.value); emit('titles'); v.view.recolor(); } }) : null;

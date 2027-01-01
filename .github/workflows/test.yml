@@ -12,3 +12,27 @@ jobs:
       - run: pip install -e . pytest playwright
       - run: playwright install --with-deps chromium
       - run: python -m pytest -q tests
+  # The two containers for shared servers: each serves the app and analyzes a file.
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t lumen .
+      - run: |
+          mkdir work && chmod 777 work
+          docker run --rm --entrypoint python -v "$PWD/work":/data lumen -c "
+          import anndata as ad, numpy as np
+          r = np.random.default_rng(0); x = r.uniform(0, 1000, (600, 2)); rate = np.full((600, 80), 2.0); rate[x[:, 0] < 500, :30] = 9
+          ad.AnnData(r.poisson(rate).astype('float32'), obsm={'spatial': x}).write_h5ad('section.h5ad')"
+          docker run --rm -v "$PWD/work":/data lumen run section.h5ad docker
+          docker run -d --read-only --cap-drop ALL -p 8080:8080 lumen
+          sleep 3
+          curl -fsS http://localhost:8080/ | grep -q "Lumen spatial omics"
+      - run: |
+          curl -fsSL -o /tmp/a.deb https://github.com/apptainer/apptainer/releases/download/v1.4.2/apptainer_1.4.2_amd64.deb
+          sudo apt-get install -y /tmp/a.deb
+          sudo apptainer build lumen.sif apptainer.def
+          cd work
+          sudo apptainer run --pwd "$PWD" --bind "$PWD" ../lumen.sif run section.h5ad apptainer
+          cmp docker/spatial_genes.csv apptainer/spatial_genes.csv
