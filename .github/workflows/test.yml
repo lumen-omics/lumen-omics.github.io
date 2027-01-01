@@ -14,7 +14,7 @@ jobs:
       - run: python -m pytest -q tests
   # The two containers for shared servers: each serves the app and analyzes a file.
   container:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
