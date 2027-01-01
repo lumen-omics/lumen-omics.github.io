@@ -1,0 +1,81 @@
+# Written by docs/mkdocs_nav.py
+site_name: Lumen
+site_description: Spatial omics analysis in the browser and in Python. Research use only, not for clinical use.
+docs_dir: lumen/web/guide
+exclude_docs: |
+  *.json
+theme:
+  name: material
+  font: false
+  palette:
+    - scheme: default
+      primary: teal
+      accent: teal
+markdown_extensions: [attr_list, tables, md_in_html]
+copyright: Research use only. Not for clinical use.
+nav:
+  - README: readme.md
+  - "Start":
+    - "A first look": first-look.md
+    - "The views": views.md
+    - "Where your data stay": privacy.md
+    - "Your own data": own-data.md
+  - "Cells":
+    - "Check quality": quality.md
+    - "Find cell groups": clusters.md
+  - "Names":
+    - "Name cell types": name-cells.md
+    - "Name tissue domains": name-domains.md
+  - "Tissue":
+    - "Find genes with a pattern": spatial-genes.md
+    - "See who is next to whom": neighbors.md
+    - "Divide tissue into domains": domains.md
+    - "Score pathways and factors": activity.md
+    - "Look for cell signals": signals.md
+    - "Explore tissue in 3D": three-d.md
+  - "Differences":
+    - "Compare two groups of cells": two-groups.md
+    - "Compare samples": samples.md
+  - "More":
+    - "Work with Visium HD": visium-hd.md
+    - "Add results from other packages": other-packages.md
+    - "Export figures and the script": figures.md
+    - "Use Lumen in Python": python.md
+    - "Read the results with care": reading.md
+    - "Lumen and other tools": other-tools.md
+    - "Test Lumen with us": try-it.md
+    - "Licenses and credits": licenses.md
+  - "Functions: cells":
+    - "Quality control": f-qc.md
+    - "Clusters and layout": f-cells.md
+    - "Split a group": f-sub.md
+    - "Compare two groupings": f-agree.md
+  - "Functions: names":
+    - "Marker genes": f-markers.md
+    - "Name cells by markers": f-annotate.md
+    - "Name domains": f-name.md
+    - "Name cells from a reference": f-refer.md
+    - "Name cells with CellTypist": f-typist.md
+    - "Add results from other packages": f-results.md
+  - "Functions: tissue":
+    - "Spatial graph": f-graph.md
+    - "Spatial genes": f-svg.md
+    - "Hot spots": f-hot.md
+    - "Gene gradient": f-field.md
+    - "Neighborhoods": f-near.md
+    - "Niches": f-niche.md
+    - "Spatial domains": f-domains.md
+    - "Domains from a foundation model": f-novae.md
+    - "Pair correlation": f-pairs.md
+    - "Pathway and factor activity": f-activity.md
+    - "Cell signaling": f-signal.md
+    - "Distance to a group": f-distance.md
+    - "3D surface": f-surface.md
+    - "Co-expression in space": f-coex.md
+  - "Functions: differences":
+    - "Group against group": f-between.md
+    - "Expression between conditions": f-bulk.md
+    - "Change in two places": f-inter.md
+    - "Cell groups between conditions": f-shares.md
+    - "Map of samples": f-map.md
+    - "Gene sets": f-sets.md

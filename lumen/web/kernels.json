@@ -1,0 +1,2793 @@
+{
+"classify": {
+"args": [
+[
+"n",
+"i32"
+],
+[
+"g",
+"in i32"
+],
+[
+"enabled",
+"in i32"
+],
+[
+"selected",
+"in i32"
+],
+[
+"use_roi",
+"i32"
+],
+[
+"state",
+"out i32"
+],
+[
+"counts",
+"out i32"
+]
+],
+"result": "i32"
+},
+"project": {
+"args": [
+[
+"n",
+"i32"
+],
+[
+"x",
+"in f32"
+],
+[
+"y",
+"in f32"
+],
+[
+"a",
+"in f32"
+],
+[
+"b",
+"in f32"
+],
+[
+"state",
+"in i32"
+],
+[
+"left",
+"f32"
+],
+[
+"top",
+"f32"
+],
+[
+"scale",
+"f32"
+],
+[
+"w",
+"i32"
+],
+[
+"h",
+"i32"
+],
+[
+"hits",
+"out i32"
+],
+[
+"idx",
+"out i32"
+],
+[
+"sa",
+"out f32"
+],
+[
+"sb",
+"out f32"
+]
+],
+"result": "i32"
+},
+"polygon": {
+"args": [
+[
+"n",
+"i32"
+],
+[
+"x",
+"in f32"
+],
+[
+"y",
+"in f32"
+],
+[
+"m",
+"i32"
+],
+[
+"vx",
+"in f32"
+],
+[
+"vy",
+"in f32"
+],
+[
+"selected",
+"out i32"
+]
+],
+"result": "i32"
+},
+"average": {
+"args": [
+[
+"n",
+"i32"
+],
+[
+"a",
+"in f32"
+],
+[
+"state",
+"in i32"
+],
+[
+"level",
+"i32"
+]
+],
+"result": "f64"
+},
+"ln": {
+"args": [
+[
+"x",
+"f64"
+]
+],
+"result": "f64"
+},
+"exp": {
+"args": [
+[
+"x",
+"f64"
+]
+],
+"result": "f64"
+},
+"argsort": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"order",
+"out i32"
+],
+[
+"tmp",
+"out i32"
+],
+[
+"count",
+"out i64"
+]
+],
+"result": null
+},
+"qc_cells": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"data",
+"in f32"
+],
+[
+"flag",
+"in i32"
+],
+[
+"total",
+"out f64"
+],
+[
+"genes",
+"out i32"
+],
+[
+"flagged",
+"out f64"
+],
+[
+"largest",
+"out f64"
+]
+],
+"result": null
+},
+"qc_genes": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"data",
+"in f32"
+],
+[
+"sum",
+"out f64"
+],
+[
+"squares",
+"out f64"
+],
+[
+"cells",
+"out i64"
+]
+],
+"result": null
+},
+"normalize": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"data",
+"in f32"
+],
+[
+"target",
+"f64"
+],
+[
+"take_log",
+"i64"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"dispersion": {
+"args": [
+[
+"g",
+"i64"
+],
+[
+"mean",
+"in f64"
+],
+[
+"var",
+"in f64"
+],
+[
+"bins",
+"i64"
+],
+[
+"score",
+"out f64"
+],
+[
+"bin",
+"out i32"
+],
+[
+"work",
+"out f64"
+]
+],
+"result": null
+},
+"densify": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"data",
+"in f32"
+],
+[
+"slot",
+"in i32"
+],
+[
+"k",
+"i64"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"transpose": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"g",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"data",
+"in f32"
+],
+[
+"cp",
+"out i64"
+],
+[
+"cx",
+"out i32"
+],
+[
+"cd",
+"out f32"
+]
+],
+"result": null
+},
+"row_product": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"data",
+"in f32"
+],
+[
+"v",
+"in f64"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"group_sums": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"data",
+"in f32"
+],
+[
+"lab",
+"in i32"
+],
+[
+"m",
+"i64"
+],
+[
+"sum",
+"out f64"
+],
+[
+"det",
+"out f64"
+]
+],
+"result": null
+},
+"rank_sums": {
+"args": [
+[
+"glo",
+"i64"
+],
+[
+"ghi",
+"i64"
+],
+[
+"n",
+"i64"
+],
+[
+"cp",
+"in i64"
+],
+[
+"cx",
+"in i32"
+],
+[
+"cd",
+"in f32"
+],
+[
+"lab",
+"in i32"
+],
+[
+"m",
+"i64"
+],
+[
+"size",
+"in f64"
+],
+[
+"sums",
+"out f64"
+],
+[
+"ties",
+"out f64"
+],
+[
+"val",
+"out f32"
+],
+[
+"ord",
+"out i32"
+],
+[
+"tmp",
+"out i32"
+],
+[
+"cnt",
+"out i64"
+]
+],
+"result": null
+},
+"csr_dense": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"data",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"b",
+"in f64"
+],
+[
+"shift",
+"in f64"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"csr_dense_t": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"data",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"q",
+"in f64"
+],
+[
+"out",
+"out f64"
+],
+[
+"total",
+"out f64"
+]
+],
+"result": null
+},
+"gram": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"k",
+"i64"
+],
+[
+"a",
+"in f64"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"orthonormal": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"k",
+"i64"
+],
+[
+"a",
+"out f64"
+]
+],
+"result": null
+},
+"cross": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"a",
+"i64"
+],
+[
+"x",
+"in f64"
+],
+[
+"b",
+"i64"
+],
+[
+"y",
+"in f64"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"deflate": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"a",
+"i64"
+],
+[
+"x",
+"in f64"
+],
+[
+"b",
+"i64"
+],
+[
+"h",
+"in f64"
+],
+[
+"y",
+"out f64"
+]
+],
+"result": null
+},
+"eigen_symmetric": {
+"args": [
+[
+"k",
+"i64"
+],
+[
+"a",
+"out f64"
+],
+[
+"v",
+"out f64"
+]
+],
+"result": null
+},
+"grid_build": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"y",
+"in f32"
+],
+[
+"z",
+"in f32"
+],
+[
+"geo",
+"in f64"
+],
+[
+"cell",
+"out i32"
+],
+[
+"start",
+"out i64"
+],
+[
+"order",
+"out i32"
+],
+[
+"sx",
+"out f32"
+],
+[
+"sy",
+"out f32"
+],
+[
+"sz",
+"out f32"
+]
+],
+"result": null
+},
+"grid_knn": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"visit",
+"in i32"
+],
+[
+"qx",
+"in f32"
+],
+[
+"qy",
+"in f32"
+],
+[
+"qz",
+"in f32"
+],
+[
+"own",
+"i64"
+],
+[
+"geo",
+"in f64"
+],
+[
+"start",
+"in i64"
+],
+[
+"order",
+"in i32"
+],
+[
+"sx",
+"in f32"
+],
+[
+"sy",
+"in f32"
+],
+[
+"sz",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"idx",
+"out i32"
+],
+[
+"dist",
+"out f32"
+]
+],
+"result": null
+},
+"grid_radius": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"visit",
+"in i32"
+],
+[
+"qx",
+"in f32"
+],
+[
+"qy",
+"in f32"
+],
+[
+"qz",
+"in f32"
+],
+[
+"own",
+"i64"
+],
+[
+"geo",
+"in f64"
+],
+[
+"start",
+"in i64"
+],
+[
+"order",
+"in i32"
+],
+[
+"sx",
+"in f32"
+],
+[
+"sy",
+"in f32"
+],
+[
+"sz",
+"in f32"
+],
+[
+"radius",
+"f64"
+],
+[
+"fill",
+"i64"
+],
+[
+"count",
+"out i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"idx",
+"out i32"
+],
+[
+"dist",
+"out f32"
+]
+],
+"result": null
+},
+"symmetrize": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"k",
+"i64"
+],
+[
+"idx",
+"in i32"
+],
+[
+"val",
+"in f32"
+],
+[
+"ip",
+"out i64"
+],
+[
+"ix",
+"out i32"
+],
+[
+"w",
+"out f32"
+]
+],
+"result": "i64"
+},
+"dense_knn": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"d",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"nc",
+"i64"
+],
+[
+"center",
+"in f32"
+],
+[
+"start",
+"in i64"
+],
+[
+"order",
+"in i32"
+],
+[
+"probe",
+"i64"
+],
+[
+"k",
+"i64"
+],
+[
+"idx",
+"out i32"
+],
+[
+"dist",
+"out f32"
+],
+[
+"near",
+"out i32"
+],
+[
+"nd",
+"out f32"
+]
+],
+"result": null
+},
+"graph_moments": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"col",
+"out f64"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"autocorrelation": {
+"args": [
+[
+"glo",
+"i64"
+],
+[
+"ghi",
+"i64"
+],
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"s0",
+"f64"
+],
+[
+"x",
+"in f32"
+],
+[
+"moran",
+"out f64"
+],
+[
+"geary",
+"out f64"
+],
+[
+"kurt",
+"out f64"
+]
+],
+"result": null
+},
+"moran_null": {
+"args": [
+[
+"plo",
+"i64"
+],
+[
+"phi",
+"i64"
+],
+[
+"seed",
+"i64"
+],
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"z",
+"in f32"
+],
+[
+"perm",
+"out i32"
+],
+[
+"zp",
+"out f32"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"spatial_lag": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"x",
+"in f32"
+],
+[
+"own",
+"f64"
+],
+[
+"mean",
+"i64"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"local_statistics": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"x",
+"in f32"
+],
+[
+"gstar",
+"out f64"
+],
+[
+"local",
+"out f64"
+]
+],
+"result": null
+},
+"local_moran_null": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"seed",
+"i64"
+],
+[
+"perms",
+"i64"
+],
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"w",
+"in f32"
+],
+[
+"z",
+"in f32"
+],
+[
+"local",
+"in f64"
+],
+[
+"scale",
+"f64"
+],
+[
+"pool",
+"out i32"
+],
+[
+"pval",
+"out f64"
+]
+],
+"result": null
+},
+"edge_counts": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"lab",
+"in i32"
+],
+[
+"m",
+"i64"
+],
+[
+"out",
+"out i64"
+]
+],
+"result": null
+},
+"edge_null": {
+"args": [
+[
+"plo",
+"i64"
+],
+[
+"phi",
+"i64"
+],
+[
+"seed",
+"i64"
+],
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"lab",
+"in i32"
+],
+[
+"m",
+"i64"
+],
+[
+"observed",
+"in i64"
+],
+[
+"perm",
+"out i32"
+],
+[
+"cur",
+"out i64"
+],
+[
+"sum",
+"out f64"
+],
+[
+"sq",
+"out f64"
+],
+[
+"ge",
+"out i64"
+]
+],
+"result": null
+},
+"composition": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"lab",
+"in i32"
+],
+[
+"m",
+"i64"
+],
+[
+"own",
+"i64"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"diversity": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"m",
+"i64"
+],
+[
+"p",
+"in f32"
+],
+[
+"shannon",
+"out f32"
+],
+[
+"simpson",
+"out f32"
+]
+],
+"result": null
+},
+"pair_counts": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"geo",
+"in f64"
+],
+[
+"start",
+"in i64"
+],
+[
+"sx",
+"in f32"
+],
+[
+"sy",
+"in f32"
+],
+[
+"sz",
+"in f32"
+],
+[
+"slab",
+"in i32"
+],
+[
+"m",
+"i64"
+],
+[
+"nb",
+"i64"
+],
+[
+"rmax",
+"f64"
+],
+[
+"edges",
+"i64"
+],
+[
+"space",
+"in f64"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"ligand_receptor": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"lab",
+"in i32"
+],
+[
+"m",
+"i64"
+],
+[
+"l",
+"in f32"
+],
+[
+"r",
+"in f32"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"ligand_receptor_null": {
+"args": [
+[
+"plo",
+"i64"
+],
+[
+"phi",
+"i64"
+],
+[
+"seed",
+"i64"
+],
+[
+"mode",
+"i64"
+],
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"lab",
+"in i32"
+],
+[
+"m",
+"i64"
+],
+[
+"l",
+"in f32"
+],
+[
+"r",
+"in f32"
+],
+[
+"order",
+"in i32"
+],
+[
+"first",
+"in i64"
+],
+[
+"observed",
+"in f64"
+],
+[
+"edges",
+"in f64"
+],
+[
+"perm",
+"out i32"
+],
+[
+"rp",
+"out f32"
+],
+[
+"pl",
+"out i32"
+],
+[
+"cur",
+"out f64"
+],
+[
+"cure",
+"out f64"
+],
+[
+"sum",
+"out f64"
+],
+[
+"sq",
+"out f64"
+],
+[
+"ge",
+"out i64"
+]
+],
+"result": null
+},
+"kmeans": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"d",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"seed",
+"i64"
+],
+[
+"rounds",
+"i64"
+],
+[
+"lab",
+"out i32"
+],
+[
+"center",
+"out f32"
+],
+[
+"acc",
+"out f64"
+],
+[
+"near",
+"out f64"
+],
+[
+"size",
+"out i64"
+]
+],
+"result": "f64"
+},
+"assign_centres": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"d",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"center",
+"in f32"
+],
+[
+"lab",
+"out i32"
+]
+],
+"result": null
+},
+"leiden_move": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"deg",
+"in f64"
+],
+[
+"m2",
+"f64"
+],
+[
+"resolution",
+"f64"
+],
+[
+"seed",
+"i64"
+],
+[
+"comm",
+"out i32"
+],
+[
+"tot",
+"out f64"
+],
+[
+"queue",
+"out i32"
+],
+[
+"seen",
+"out i32"
+],
+[
+"touched",
+"out i32"
+],
+[
+"link",
+"out f64"
+]
+],
+"result": "i64"
+},
+"leiden_refine": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"deg",
+"in f64"
+],
+[
+"m2",
+"f64"
+],
+[
+"resolution",
+"f64"
+],
+[
+"comm",
+"in i32"
+],
+[
+"ctot",
+"in f64"
+],
+[
+"part",
+"out i32"
+],
+[
+"size",
+"out i32"
+],
+[
+"touched",
+"out i32"
+],
+[
+"tot",
+"out f64"
+],
+[
+"link",
+"out f64"
+],
+[
+"ext",
+"out f64"
+]
+],
+"result": null
+},
+"compact": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"lab",
+"out i32"
+],
+[
+"cap",
+"i64"
+],
+[
+"map",
+"out i32"
+]
+],
+"result": "i64"
+},
+"collapse": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"lab",
+"in i32"
+],
+[
+"nc",
+"i64"
+],
+[
+"op",
+"out i64"
+],
+[
+"ox",
+"out i32"
+],
+[
+"ow",
+"out f32"
+],
+[
+"first",
+"out i64"
+],
+[
+"member",
+"out i32"
+],
+[
+"touched",
+"out i32"
+],
+[
+"link",
+"out f64"
+]
+],
+"result": "i64"
+},
+"components": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"lab",
+"out i32"
+],
+[
+"queue",
+"out i32"
+]
+],
+"result": "i64"
+},
+"density_clusters": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"least",
+"i64"
+],
+[
+"lab",
+"out i32"
+],
+[
+"queue",
+"out i32"
+]
+],
+"result": "i64"
+},
+"fuzzy_weights": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"k",
+"i64"
+],
+[
+"dist",
+"in f32"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"layout": {
+"args": [
+[
+"from",
+"i64"
+],
+[
+"to",
+"i64"
+],
+[
+"total",
+"i64"
+],
+[
+"n",
+"i64"
+],
+[
+"dims",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"w",
+"in f32"
+],
+[
+"a",
+"f64"
+],
+[
+"negatives",
+"i64"
+],
+[
+"rate",
+"f64"
+],
+[
+"seed",
+"i64"
+],
+[
+"y",
+"out f32"
+]
+],
+"result": null
+},
+"geodesic": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"len",
+"in f32"
+],
+[
+"dist",
+"out f64"
+],
+[
+"heap",
+"out i32"
+],
+[
+"place",
+"out i32"
+]
+],
+"result": "i64"
+},
+"gradient_field": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"x",
+"in f32"
+],
+[
+"y",
+"in f32"
+],
+[
+"z",
+"in f32"
+],
+[
+"f",
+"in f32"
+],
+[
+"flat",
+"i64"
+],
+[
+"gx",
+"out f32"
+],
+[
+"gy",
+"out f32"
+],
+[
+"gz",
+"out f32"
+]
+],
+"result": null
+},
+"voxelize": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"y",
+"in f32"
+],
+[
+"z",
+"in f32"
+],
+[
+"w",
+"in f32"
+],
+[
+"geo",
+"in f64"
+],
+[
+"vol",
+"out f32"
+]
+],
+"result": null
+},
+"blur_axis": {
+"args": [
+[
+"nx",
+"i64"
+],
+[
+"ny",
+"i64"
+],
+[
+"nz",
+"i64"
+],
+[
+"axis",
+"i64"
+],
+[
+"sigma",
+"f64"
+],
+[
+"vol",
+"out f32"
+],
+[
+"line",
+"out f64"
+]
+],
+"result": null
+},
+"isosurface": {
+"args": [
+[
+"vol",
+"in f32"
+],
+[
+"geo",
+"in f64"
+],
+[
+"iso",
+"f64"
+],
+[
+"cap",
+"i64"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": "i64"
+},
+"detail_levels": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"y",
+"in f32"
+],
+[
+"frame",
+"in f64"
+],
+[
+"side",
+"i64"
+],
+[
+"levels",
+"i64"
+],
+[
+"level",
+"out u8"
+],
+[
+"bits",
+"out u8"
+]
+],
+"result": null
+},
+"raster": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"y",
+"in f32"
+],
+[
+"z",
+"in f32"
+],
+[
+"show",
+"in i32"
+],
+[
+"m",
+"in f64"
+],
+[
+"width",
+"i64"
+],
+[
+"height",
+"i64"
+],
+[
+"size",
+"f64"
+],
+[
+"perspective",
+"i64"
+],
+[
+"depth",
+"out f32"
+],
+[
+"hit",
+"out i32"
+]
+],
+"result": "i64"
+},
+"unmix_stains": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"rgb",
+"in u8"
+],
+[
+"lut",
+"in f64"
+],
+[
+"inv",
+"in f64"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"harmony_block": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"order",
+"in i32"
+],
+[
+"d",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"y",
+"in f32"
+],
+[
+"batch",
+"in i32"
+],
+[
+"nb",
+"i64"
+],
+[
+"share",
+"in f64"
+],
+[
+"sigma",
+"f64"
+],
+[
+"theta",
+"f64"
+],
+[
+"r",
+"out f32"
+],
+[
+"seen",
+"out f64"
+],
+[
+"total",
+"out f64"
+],
+[
+"push",
+"out f64"
+]
+],
+"result": null
+},
+"harmony_assign": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"d",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"y",
+"in f32"
+],
+[
+"batch",
+"in i32"
+],
+[
+"nb",
+"i64"
+],
+[
+"sigma",
+"f64"
+],
+[
+"push",
+"out f64"
+],
+[
+"r",
+"out f32"
+]
+],
+"result": null
+},
+"harmony_sums": {
+"args": [
+[
+"n",
+"i64"
+],
+[
+"d",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"r",
+"in f32"
+],
+[
+"batch",
+"in i32"
+],
+[
+"nb",
+"i64"
+],
+[
+"out",
+"out f64"
+]
+],
+"result": null
+},
+"harmony_correct": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"d",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"k",
+"i64"
+],
+[
+"r",
+"in f32"
+],
+[
+"batch",
+"in i32"
+],
+[
+"nb",
+"i64"
+],
+[
+"offset",
+"in f64"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"neighbour_mean": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"d",
+"i64"
+],
+[
+"x",
+"in f32"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"profile_match": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"x",
+"in f32"
+],
+[
+"keep",
+"in i32"
+],
+[
+"p",
+"i64"
+],
+[
+"t",
+"i64"
+],
+[
+"profile",
+"in f32"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+},
+"graph_encoder": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"ip",
+"in i64"
+],
+[
+"ix",
+"in i32"
+],
+[
+"dist",
+"in f32"
+],
+[
+"xl",
+"in f32"
+],
+[
+"xr",
+"in f32"
+],
+[
+"p",
+"in f32"
+],
+[
+"cap",
+"i64"
+],
+[
+"room",
+"i64"
+],
+[
+"place",
+"out i32"
+],
+[
+"node",
+"out i32"
+],
+[
+"sp",
+"out i64"
+],
+[
+"sj",
+"out i32"
+],
+[
+"sd",
+"out f32"
+],
+[
+"l",
+"out f32"
+],
+[
+"r",
+"out f32"
+],
+[
+"y",
+"out f32"
+],
+[
+"t",
+"out f32"
+],
+[
+"a",
+"out f32"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": "i64"
+},
+"project_genes": {
+"args": [
+[
+"lo",
+"i64"
+],
+[
+"hi",
+"i64"
+],
+[
+"genes",
+"i64"
+],
+[
+"gp",
+"in i64"
+],
+[
+"cell",
+"in i32"
+],
+[
+"value",
+"in f32"
+],
+[
+"gain",
+"in f32"
+],
+[
+"d",
+"i64"
+],
+[
+"w",
+"in f32"
+],
+[
+"out",
+"out f32"
+]
+],
+"result": null
+}
+}

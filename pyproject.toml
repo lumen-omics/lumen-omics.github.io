@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "lumen-spatial"
+dynamic = ["version"]
+description = "Spatial omics analysis and linked views, in Python and in the browser. Research use only, not for clinical use."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE", "THIRD_PARTY.md"]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.24", "scipy>=1.10", "pandas>=2.0", "anndata>=0.10"]
+
+[project.urls]
+Homepage = "https://lumen-omics.github.io"
+Source = "https://github.com/lumen-omics/lumen-omics.github.io"
+Issues = "https://github.com/lumen-omics/lumen-omics.github.io/issues"
+
+[project.optional-dependencies]
+images = ["pillow"]
+
+[tool.setuptools]
+packages = ["lumen"]
+
+[tool.setuptools.dynamic]
+version = { attr = "lumen.__version__" }
+
+[tool.setuptools.package-data]
+# The app itself is included. Example data stay out of the package because of their size.
+lumen = ["lib/*", "web/*.*", "web/app/**/*", "web/assets/*", "web/vendor/*", "web/guide/**/*", "web/data/activity-*", "web/data/hallmark-*", "web/data/ligand-receptor.json", "web/data/regions.json", "web/data/ref-mouse-brain.json", "web/models/*"]

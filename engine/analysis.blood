@@ -1,0 +1,2820 @@
+// Lumen analysis kernels.
+//
+// Conventions
+//   Memory belongs to the host. Every pointer is a contiguous typed column and
+//   the host checks shapes, dtypes and index ranges before a call.
+//   Integers that count rows or entries are i64. Neighbour and gene indices are i32.
+//   CSR graphs and matrices use ip (i64, n+1), ix (i32) and w or data (f32).
+//   lo..hi is a half-open block of rows, so a host can split work over threads.
+//   Random draws come from splitmix64. Each permutation has a seed of its own, so
+//   a result does not depend on how permutations are divided among threads.
+//   A grid is described by geo = [x0, y0, z0, 1/cell, nx, ny, nz] (f64).
+
+// ---------------------------------------------------------------- memory
+
+fn rf(p: *const f32, i: i64) -> f32 { @unsafe { return *((p as usize + (i as usize)*4) as *const f32); } }
+fn ri(p: *const i32, i: i64) -> i32 { @unsafe { return *((p as usize + (i as usize)*4) as *const i32); } }
+fn ru(p: *const f32, i: i64) -> u32 { @unsafe { return *((p as usize + (i as usize)*4) as *const u32); } }
+fn rl(p: *const i64, i: i64) -> i64 { @unsafe { return *((p as usize + (i as usize)*8) as *const i64); } }
+fn rd(p: *const f64, i: i64) -> f64 { @unsafe { return *((p as usize + (i as usize)*8) as *const f64); } }
+fn rb(p: *const u8, i: i64) -> u8 { @unsafe { return *((p as usize + (i as usize)) as *const u8); } }
+fn mf(p: *mut f32, i: i64) -> f32 { @unsafe { return *((p as usize + (i as usize)*4) as *const f32); } }
+fn mi(p: *mut i32, i: i64) -> i32 { @unsafe { return *((p as usize + (i as usize)*4) as *const i32); } }
+fn ml(p: *mut i64, i: i64) -> i64 { @unsafe { return *((p as usize + (i as usize)*8) as *const i64); } }
+fn md(p: *mut f64, i: i64) -> f64 { @unsafe { return *((p as usize + (i as usize)*8) as *const f64); } }
+fn mb(p: *mut u8, i: i64) -> u8 { @unsafe { return *((p as usize + (i as usize)) as *const u8); } }
+fn wf(p: *mut f32, i: i64, v: f32) { @unsafe { *((p as usize + (i as usize)*4) as *mut f32) = v; } }
+fn wi(p: *mut i32, i: i64, v: i32) { @unsafe { *((p as usize + (i as usize)*4) as *mut i32) = v; } }
+fn wl(p: *mut i64, i: i64, v: i64) { @unsafe { *((p as usize + (i as usize)*8) as *mut i64) = v; } }
+fn wd(p: *mut f64, i: i64, v: f64) { @unsafe { *((p as usize + (i as usize)*8) as *mut f64) = v; } }
+fn wb(p: *mut u8, i: i64, v: u8) { @unsafe { *((p as usize + (i as usize)) as *mut u8) = v; } }
+fn ad(p: *mut f64, i: i64, v: f64) { wd(p, i, md(p, i) + v); }
+
+// ---------------------------------------------------------------- scalar maths
+
+fn absd(x: f64) -> f64 { if x < 0.0 { return 0.0 - x; } x }
+fn mind(a: f64, b: f64) -> f64 { if a < b { return a; } b }
+fn mixer(s: u64) -> u64 {
+    let mut z: u64 = s + 0x9E3779B97F4A7C15;
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EB;
+    z ^ (z >> 31)
+}
+fn stream(seed: i64, k: i64) -> u64 { mixer(mixer(seed as u64) + (k as u64)) }
+fn advance(s: u64) -> u64 { s + 0x9E3779B97F4A7C15 }
+fn below(s: u64, n: i64) -> i64 { ((mixer(s) >> 33) as i64) % n }
+fn uniform(s: u64) -> f64 { ((mixer(s) >> 11) as i64) as f64 * 0.00000000000000011102230246251565 }
+
+// Natural logarithm for finite x > 0.
+pub fn ln(x: f64) -> f64 {
+    let mut m: f64 = x;
+    let mut k: f64 = 0.0;
+    while m >= 4294967296.0 { m = m / 4294967296.0; k = k + 32.0; }
+    if m >= 65536.0 { m = m / 65536.0; k = k + 16.0; }
+    if m >= 256.0 { m = m / 256.0; k = k + 8.0; }
+    if m >= 16.0 { m = m / 16.0; k = k + 4.0; }
+    while m < 0.00000000023283064365386963 { m = m * 4294967296.0; k = k - 32.0; }
+    if m < 0.0000152587890625 { m = m * 65536.0; k = k - 16.0; }
+    if m < 0.00390625 { m = m * 256.0; k = k - 8.0; }
+    if m < 0.0625 { m = m * 16.0; k = k - 4.0; }
+    while m > 1.4142135623730951 { m = m * 0.5; k = k + 1.0; }
+    while m < 0.7071067811865476 { m = m * 2.0; k = k - 1.0; }
+    let s: f64 = (m - 1.0) / (m + 1.0);
+    let t: f64 = s * s;
+    let p: f64 = 2.0*s*(1.0 + t*(1.0/3.0 + t*(0.2 + t*(1.0/7.0 + t*(1.0/9.0 + t*(1.0/11.0
+        + t*(1.0/13.0 + t*(1.0/15.0 + t*(1.0/17.0 + t*(1.0/19.0 + t/21.0))))))))));
+    k * 0.6931471805599453 + p
+}
+pub fn exp(x: f64) -> f64 {
+    if x < 0.0 - 700.0 { return 0.0; }
+    let y: f64 = mind(x, 700.0);
+    let mut k: i64 = (y * 1.4426950408889634 + 0.5) as i64;
+    if y < 0.0 { k = (y * 1.4426950408889634 - 0.5) as i64; }
+    let r: f64 = (y - (k as f64) * 0.6931471803691238) - (k as f64) * 1.9082149292705877e-10;
+    let mut s: f64 = 1.0;
+    let mut j: i64 = 14;
+    while j > 0 { s = 1.0 + s * r / (j as f64); j = j - 1; }
+    let mut b: f64 = 2.0;
+    if k < 0 { b = 0.5; k = 0 - k; }
+    while k > 0 {
+        if (k & 1) == 1 { s = s * b; }
+        b = b * b;
+        k = k >> 1;
+    }
+    s
+}
+
+// ---------------------------------------------------------------- sorting
+
+// Ascending in-place heapsort of p[a..b] carrying a parallel f32 column.
+fn sort_pairs(p: *mut i32, v: *mut f32, a: i64, b: i64) {
+    let n: i64 = b - a;
+    if n < 24 {
+        let mut i: i64 = a + 1;
+        while i < b {
+            let key: i32 = mi(p, i);
+            let val: f32 = mf(v, i);
+            let mut j: i64 = i;
+            while j > a && mi(p, j-1) > key {
+                wi(p, j, mi(p, j-1));
+                wf(v, j, mf(v, j-1));
+                j = j - 1;
+            }
+            wi(p, j, key);
+            wf(v, j, val);
+            i = i + 1;
+        }
+        return;
+    }
+    let mut start: i64 = n / 2;
+    let mut end: i64 = n;
+    while end > 1 {
+        if start > 0 { start = start - 1; }
+        else {
+            end = end - 1;
+            let t: i32 = mi(p, a+end);
+            wi(p, a+end, mi(p, a));
+            wi(p, a, t);
+            let u: f32 = mf(v, a+end);
+            wf(v, a+end, mf(v, a));
+            wf(v, a, u);
+        }
+        let mut root: i64 = start;
+        let key: i32 = mi(p, a+root);
+        let val: f32 = mf(v, a+root);
+        let mut go: bool = true;
+        while go && 2*root + 1 < end {
+            let mut c: i64 = 2*root + 1;
+            if c + 1 < end && mi(p, a+c) < mi(p, a+c+1) { c = c + 1; }
+            if mi(p, a+c) > key {
+                wi(p, a+root, mi(p, a+c));
+                wf(v, a+root, mf(v, a+c));
+                root = c;
+            } else { go = false; }
+        }
+        wi(p, a+root, key);
+        wf(v, a+root, val);
+    }
+}
+fn radix_digit(x: *const f32, i: i64, pass: i64) -> i64 {
+    let mut b: u32 = ru(x, i);
+    if (b >> 31) == 1 { b = b ^ 0xFFFFFFFF; } else { b = b ^ 0x80000000; }
+    if pass == 0 { return (b & 2047) as i64; }
+    if pass == 1 { return ((b >> 11) & 2047) as i64; }
+    (b >> 22) as i64
+}
+// Stable ascending argsort of finite f32 keys. order and tmp hold n, count 2048.
+pub fn argsort(n: i64, x: *const f32, order: *mut i32, tmp: *mut i32, count: *mut i64) {
+    let mut i: i64 = 0;
+    while i < n { wi(tmp, i, i as i32); i = i + 1; }
+    let mut pass: i64 = 0;
+    while pass < 3 {
+        let mut src: *mut i32 = tmp;
+        let mut dst: *mut i32 = order;
+        if pass == 1 { src = order; dst = tmp; }
+        i = 0;
+        while i < 2048 { wl(count, i, 0); i = i + 1; }
+        i = 0;
+        while i < n {
+            let d: i64 = radix_digit(x, mi(src, i) as i64, pass);
+            wl(count, d, ml(count, d) + 1);
+            i = i + 1;
+        }
+        let mut s: i64 = 0;
+        i = 0;
+        while i < 2048 { let c: i64 = ml(count, i); wl(count, i, s); s = s + c; i = i + 1; }
+        i = 0;
+        while i < n {
+            let k: i32 = mi(src, i);
+            let d: i64 = radix_digit(x, k as i64, pass);
+            let q: i64 = ml(count, d);
+            wi(dst, q, k);
+            wl(count, d, q + 1);
+            i = i + 1;
+        }
+        pass = pass + 1;
+    }
+}
+
+// ---------------------------------------------------------------- quality control and expression
+
+// Per-cell total, detected genes, total over flagged genes, and largest single gene.
+pub fn qc_cells(lo: i64, hi: i64, ip: *const i64, ix: *const i32, data: *const f32, flag: *const i32,
+                total: *mut f64, genes: *mut i32, flagged: *mut f64, largest: *mut f64) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut s: f64 = 0.0;
+        let mut f: f64 = 0.0;
+        let mut top: f64 = 0.0;
+        let mut c: i32 = 0;
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let v: f64 = rf(data, e) as f64;
+            s = s + v;
+            if v > 0.0 { c = c + 1; }
+            if v > top { top = v; }
+            if ri(flag, ri(ix, e) as i64) != 0 { f = f + v; }
+            e = e + 1;
+        }
+        wd(total, i, s);
+        wi(genes, i, c);
+        wd(flagged, i, f);
+        wd(largest, i, top);
+        i = i + 1;
+    }
+}
+// Adds to per-gene sum, sum of squares and detected-cell count.
+pub fn qc_genes(lo: i64, hi: i64, ip: *const i64, ix: *const i32, data: *const f32,
+                sum: *mut f64, squares: *mut f64, cells: *mut i64) {
+    let mut e: i64 = rl(ip, lo);
+    let end: i64 = rl(ip, hi);
+    while e < end {
+        let g: i64 = ri(ix, e) as i64;
+        let v: f64 = rf(data, e) as f64;
+        ad(sum, g, v);
+        ad(squares, g, v*v);
+        if v > 0.0 { wl(cells, g, ml(cells, g) + 1); }
+        e = e + 1;
+    }
+}
+// Scale each row to target and optionally take log1p.
+pub fn normalize(lo: i64, hi: i64, ip: *const i64, data: *const f32, target: f64, take_log: i64, out: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let start: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        let mut s: f64 = 0.0;
+        let mut e: i64 = start;
+        while e < end { s = s + (rf(data, e) as f64); e = e + 1; }
+        let mut k: f64 = 0.0;
+        if s > 0.0 { k = target / s; }
+        e = start;
+        while e < end {
+            let mut v: f64 = (rf(data, e) as f64) * k;
+            if take_log != 0 { v = ln(1.0 + v); }
+            wf(out, e, v as f32);
+            e = e + 1;
+        }
+        i = i + 1;
+    }
+}
+// Normalised dispersion of the Seurat flavour. mean and var describe normalised,
+// unlogged expression. work holds 3*bins.
+pub fn dispersion(g: i64, mean: *const f64, var: *const f64, bins: i64, score: *mut f64, bin: *mut i32, work: *mut f64) {
+    let mut lo: f64 = 1.0e300;
+    let mut hi: f64 = 0.0 - 1.0e300;
+    let mut j: i64 = 0;
+    while j < g {
+        let m: f64 = ln(1.0 + rd(mean, j));
+        if m < lo { lo = m; }
+        if m > hi { hi = m; }
+        j = j + 1;
+    }
+    j = 0;
+    while j < 3*bins { wd(work, j, 0.0); j = j + 1; }
+    let width: f64 = (hi - lo) / (bins as f64);
+    j = 0;
+    while j < g {
+        let m: f64 = rd(mean, j);
+        let v: f64 = rd(var, j);
+        if m > 0.0 && v > 0.0 { wd(score, j, ln(v / m)); } else { wd(score, j, 0.0 - 1.0e300); }
+        // Right-closed intervals, with the minimum in the first bin.
+        let mut b: i64 = 0;
+        if width > 0.0 {
+            let t: f64 = (ln(1.0 + m) - lo) / width;
+            b = t as i64;
+            if (b as f64) == t && b > 0 { b = b - 1; }
+            if b >= bins { b = bins - 1; }
+        }
+        wi(bin, j, b as i32);
+        if md(score, j) > 0.0 - 1.0e299 {
+            ad(work, 3*b, 1.0);
+            ad(work, 3*b+1, md(score, j));
+        }
+        j = j + 1;
+    }
+    j = 0;
+    while j < bins {
+        if md(work, 3*j) > 0.0 { wd(work, 3*j+1, md(work, 3*j+1) / md(work, 3*j)); }
+        j = j + 1;
+    }
+    j = 0;
+    while j < g {
+        if md(score, j) > 0.0 - 1.0e299 {
+            let b: i64 = mi(bin, j) as i64;
+            let d: f64 = md(score, j) - md(work, 3*b+1);
+            ad(work, 3*b+2, d*d);
+        }
+        j = j + 1;
+    }
+    j = 0;
+    while j < g {
+        if md(score, j) > 0.0 - 1.0e299 {
+            let b: i64 = mi(bin, j) as i64;
+            let c: f64 = md(work, 3*b);
+            let mut mu: f64 = md(work, 3*b+1);
+            let mut sd: f64 = 0.0;
+            if c > 1.0 { sd = sqrt(md(work, 3*b+2) / (c - 1.0)); }
+            else { sd = mu; mu = 0.0; }
+            if sd != 0.0 { wd(score, j, (md(score, j) - mu) / sd); } else { wd(score, j, 0.0); }
+        }
+        j = j + 1;
+    }
+}
+// Copy chosen genes into a row-major dense block. slot[g] is a column or -1.
+pub fn densify(lo: i64, hi: i64, ip: *const i64, ix: *const i32, data: *const f32, slot: *const i32, k: i64, out: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut j: i64 = 0;
+        while j < k { wf(out, i*k+j, 0.0); j = j + 1; }
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let s: i32 = ri(slot, ri(ix, e) as i64);
+            if s >= 0 { wf(out, i*k + (s as i64), rf(data, e)); }
+            e = e + 1;
+        }
+        i = i + 1;
+    }
+}
+// CSR to CSC. cp has g+1 entries and is used as a cursor while filling.
+pub fn transpose(n: i64, g: i64, ip: *const i64, ix: *const i32, data: *const f32,
+                 cp: *mut i64, cx: *mut i32, cd: *mut f32) {
+    let mut j: i64 = 0;
+    while j <= g { wl(cp, j, 0); j = j + 1; }
+    let nnz: i64 = rl(ip, n);
+    let mut e: i64 = 0;
+    while e < nnz { let c: i64 = ri(ix, e) as i64; wl(cp, c, ml(cp, c) + 1); e = e + 1; }
+    let mut s: i64 = 0;
+    j = 0;
+    while j <= g { let c: i64 = ml(cp, j); wl(cp, j, s); s = s + c; j = j + 1; }
+    let mut i: i64 = 0;
+    while i < n {
+        e = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let c: i64 = ri(ix, e) as i64;
+            let q: i64 = ml(cp, c);
+            wi(cx, q, i as i32);
+            wf(cd, q, rf(data, e));
+            wl(cp, c, q + 1);
+            e = e + 1;
+        }
+        i = i + 1;
+    }
+    j = g;
+    while j > 0 { wl(cp, j, ml(cp, j-1)); j = j - 1; }
+    wl(cp, 0, 0);
+}
+// Weighted sum over genes for every cell.
+pub fn row_product(lo: i64, hi: i64, ip: *const i64, ix: *const i32, data: *const f32, v: *const f64, out: *mut f64) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut s: f64 = 0.0;
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end { s = s + (rf(data, e) as f64) * rd(v, ri(ix, e) as i64); e = e + 1; }
+        wd(out, i, s);
+        i = i + 1;
+    }
+}
+// Mean expression and detected fraction of every gene in every group.
+pub fn group_sums(lo: i64, hi: i64, ip: *const i64, ix: *const i32, data: *const f32, lab: *const i32,
+                  m: i64, sum: *mut f64, det: *mut f64) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let c: i64 = ri(lab, i) as i64;
+        if c >= 0 {
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end {
+                let at: i64 = (ri(ix, e) as i64)*m + c;
+                let v: f64 = rf(data, e) as f64;
+                ad(sum, at, v);
+                if v > 0.0 { ad(det, at, 1.0); }
+                e = e + 1;
+            }
+        }
+        i = i + 1;
+    }
+}
+// Wilcoxon rank sums of genes glo..ghi against m groups, from CSC input.
+// Zeros form one tie block and are never sorted. size holds group sizes.
+// The input must hold no explicit zeros. ties receives sum(t^3 - t). Scratch: val, ord, tmp (n), cnt (2048).
+pub fn rank_sums(glo: i64, ghi: i64, n: i64, cp: *const i64, cx: *const i32, cd: *const f32,
+                 lab: *const i32, m: i64, size: *const f64, sums: *mut f64, ties: *mut f64,
+                 val: *mut f32, ord: *mut i32, tmp: *mut i32, cnt: *mut i64) {
+    let mut g: i64 = glo;
+    while g < ghi {
+        let start: i64 = rl(cp, g);
+        let end: i64 = rl(cp, g+1);
+        let mut k: i64 = 0;
+        let mut neg: i64 = 0;
+        let mut c: i64 = 0;
+        while c < m { wd(sums, g*m+c, rd(size, c)); c = c + 1; }
+        let mut e: i64 = start;
+        while e < end {
+            let v: f32 = rf(cd, e);
+            if v != 0.0 {
+                wf(val, k, v);
+                if v < 0.0 { neg = neg + 1; }
+                let q: i64 = ri(lab, ri(cx, e) as i64) as i64;
+                if q >= 0 { ad(sums, g*m+q, 0.0 - 1.0); }
+                k = k + 1;
+            }
+            e = e + 1;
+        }
+        // sums now holds the number of zeros per group. Give them their mid-rank.
+        let zeros: f64 = (n - k) as f64;
+        let mid: f64 = (neg as f64) + (zeros + 1.0) * 0.5;
+        c = 0;
+        while c < m { wd(sums, g*m+c, md(sums, g*m+c) * mid); c = c + 1; }
+        let mut t: f64 = zeros*zeros*zeros - zeros;
+        argsort_into(k, val, ord, tmp, cnt);
+        let mut a: i64 = 0;
+        while a < k {
+            let v: f32 = mf(val, mi(ord, a) as i64);
+            let mut b: i64 = a + 1;
+            while b < k && mf(val, mi(ord, b) as i64) == v { b = b + 1; }
+            let mut base: f64 = 0.0;
+            if v > 0.0 { base = zeros; }
+            let r: f64 = base + ((a + b + 1) as f64) * 0.5;
+            let w: f64 = (b - a) as f64;
+            t = t + w*w*w - w;
+            while a < b {
+                let q: i64 = ri(lab, ri(cx, start + (mi(ord, a) as i64)) as i64) as i64;
+                if q >= 0 { ad(sums, g*m+q, r); }
+                a = a + 1;
+            }
+        }
+        wd(ties, g, t);
+        g = g + 1;
+    }
+}
+fn argsort_into(n: i64, x: *mut f32, order: *mut i32, tmp: *mut i32, count: *mut i64) {
+    @unsafe { argsort(n, x as usize as *const f32, order, tmp, count); }
+}
+
+// ---------------------------------------------------------------- linear algebra
+
+// C[i,:] = sum_e data[e] * (B[ix[e],:]), then subtract the offset row.
+pub fn csr_dense(lo: i64, hi: i64, ip: *const i64, ix: *const i32, data: *const f32, k: i64,
+                 b: *const f64, shift: *const f64, out: *mut f64) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut j: i64 = 0;
+        while j < k { wd(out, i*k+j, 0.0 - rd(shift, j)); j = j + 1; }
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let v: f64 = rf(data, e) as f64;
+            let r: i64 = (ri(ix, e) as i64) * k;
+            j = 0;
+            while j < k { ad(out, i*k+j, v * rd(b, r+j)); j = j + 1; }
+            e = e + 1;
+        }
+        i = i + 1;
+    }
+}
+// out[g,:] += sum over rows lo..hi of data * Q[row,:]. total[:] += column sums of Q.
+pub fn csr_dense_t(lo: i64, hi: i64, ip: *const i64, ix: *const i32, data: *const f32, k: i64,
+                   q: *const f64, out: *mut f64, total: *mut f64) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut j: i64 = 0;
+        while j < k { ad(total, j, rd(q, i*k+j)); j = j + 1; }
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let v: f64 = rf(data, e) as f64;
+            let r: i64 = (ri(ix, e) as i64) * k;
+            j = 0;
+            while j < k { ad(out, r+j, v * rd(q, i*k+j)); j = j + 1; }
+            e = e + 1;
+        }
+        i = i + 1;
+    }
+}
+// Upper triangle and mirror of A'A for row-major A (n by k).
+pub fn gram(n: i64, k: i64, a: *const f64, out: *mut f64) {
+    let mut j: i64 = 0;
+    while j < k*k { wd(out, j, 0.0); j = j + 1; }
+    let mut i: i64 = 0;
+    while i < n {
+        j = 0;
+        while j < k {
+            let v: f64 = rd(a, i*k+j);
+            let mut l: i64 = j;
+            while l < k { ad(out, j*k+l, v * rd(a, i*k+l)); l = l + 1; }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+    j = 0;
+    while j < k {
+        let mut l: i64 = 0;
+        while l < j { wd(out, j*k+l, md(out, l*k+j)); l = l + 1; }
+        j = j + 1;
+    }
+}
+// Two passes of modified Gram-Schmidt. Dependent columns become zero.
+pub fn orthonormal(n: i64, k: i64, a: *mut f64) {
+    let mut pass: i64 = 0;
+    while pass < 2 {
+        let mut j: i64 = 0;
+        while j < k {
+            let mut l: i64 = 0;
+            while l < j {
+                let mut s: f64 = 0.0;
+                let mut i: i64 = 0;
+                while i < n { s = s + md(a, i*k+j) * md(a, i*k+l); i = i + 1; }
+                i = 0;
+                while i < n { wd(a, i*k+j, md(a, i*k+j) - s * md(a, i*k+l)); i = i + 1; }
+                l = l + 1;
+            }
+            let mut s: f64 = 0.0;
+            let mut i: i64 = 0;
+            while i < n { let v: f64 = md(a, i*k+j); s = s + v*v; i = i + 1; }
+            let mut f: f64 = 0.0;
+            if s > 1.0e-280 { f = 1.0 / sqrt(s); }
+            i = 0;
+            while i < n { wd(a, i*k+j, md(a, i*k+j) * f); i = i + 1; }
+            j = j + 1;
+        }
+        pass = pass + 1;
+    }
+}
+// out (a by b) = X'Y for row-major X (n by a) and Y (n by b).
+pub fn cross(n: i64, a: i64, x: *const f64, b: i64, y: *const f64, out: *mut f64) {
+    let mut j: i64 = 0;
+    while j < a*b { wd(out, j, 0.0); j = j + 1; }
+    let mut i: i64 = 0;
+    while i < n {
+        j = 0;
+        while j < a {
+            let s: f64 = rd(x, i*a+j);
+            let mut c: i64 = 0;
+            while c < b { wd(out, j*b+c, md(out, j*b+c) + s*rd(y, i*b+c)); c = c + 1; }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+// Y -= X H for X (n by a), H (a by b), Y (n by b).
+pub fn deflate(n: i64, a: i64, x: *const f64, b: i64, h: *const f64, y: *mut f64) {
+    let mut i: i64 = 0;
+    while i < n {
+        let mut j: i64 = 0;
+        while j < a {
+            let s: f64 = rd(x, i*a+j);
+            let mut c: i64 = 0;
+            while c < b { wd(y, i*b+c, md(y, i*b+c) - s*rd(h, j*b+c)); c = c + 1; }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+// Householder reduction and implicit QL. a (k by k, symmetric) ends diagonal. Columns of v are eigenvectors.
+pub fn eigen_symmetric(k: i64, a: *mut f64, v: *mut f64) {
+    if k == 1 { wd(v, 0, 1.0); return; }
+    // v is worked as its transpose, so the inner loops run along rows. a becomes two work rows: d and e.
+    let mut i: i64 = 0;
+    while i < k*k { wd(v, i, md(a, i)); i = i + 1; }
+    let d: i64 = 0;
+    let o: i64 = k;
+    let mut j: i64 = 0;
+    while j < k { wd(a, d+j, md(v, j*k+k-1)); j = j + 1; }
+    i = k - 1;
+    while i > 0 {
+        let mut scale: f64 = 0.0;
+        let mut h: f64 = 0.0;
+        let mut l: i64 = 0;
+        while l < i { scale = scale + absd(md(a, d+l)); l = l + 1; }
+        if scale == 0.0 {
+            wd(a, o+i, md(a, d+i-1));
+            j = 0;
+            while j < i { wd(a, d+j, md(v, j*k+i-1)); wd(v, j*k+i, 0.0); wd(v, i*k+j, 0.0); j = j + 1; }
+        } else {
+            l = 0;
+            while l < i { let t: f64 = md(a, d+l)/scale; wd(a, d+l, t); h = h + t*t; l = l + 1; }
+            let f: f64 = md(a, d+i-1);
+            let mut g: f64 = sqrt(h);
+            if f > 0.0 { g = 0.0 - g; }
+            wd(a, o+i, scale*g);
+            h = h - f*g;
+            wd(a, d+i-1, f - g);
+            j = 0;
+            while j < i { wd(a, o+j, 0.0); j = j + 1; }
+            j = 0;
+            while j < i {
+                let fj: f64 = md(a, d+j);
+                wd(v, i*k+j, fj);
+                let mut gj: f64 = md(a, o+j) + md(v, j*k+j)*fj;
+                l = j + 1;
+                while l < i {
+                    let x: f64 = md(v, j*k+l);
+                    gj = gj + x*md(a, d+l);
+                    wd(a, o+l, md(a, o+l) + x*fj);
+                    l = l + 1;
+                }
+                wd(a, o+j, gj);
+                j = j + 1;
+            }
+            let mut fs: f64 = 0.0;
+            j = 0;
+            while j < i { let t: f64 = md(a, o+j)/h; wd(a, o+j, t); fs = fs + t*md(a, d+j); j = j + 1; }
+            let hh: f64 = fs/(h + h);
+            j = 0;
+            while j < i { wd(a, o+j, md(a, o+j) - hh*md(a, d+j)); j = j + 1; }
+            j = 0;
+            while j < i {
+                let fj: f64 = md(a, d+j);
+                let gj: f64 = md(a, o+j);
+                l = j;
+                while l < i { wd(v, j*k+l, md(v, j*k+l) - (fj*md(a, o+l) + gj*md(a, d+l))); l = l + 1; }
+                wd(a, d+j, md(v, j*k+i-1));
+                wd(v, j*k+i, 0.0);
+                j = j + 1;
+            }
+        }
+        wd(a, d+i, h);
+        i = i - 1;
+    }
+    // Accumulate the transformations.
+    i = 0;
+    while i < k - 1 {
+        wd(v, i*k+k-1, md(v, i*k+i));
+        wd(v, i*k+i, 1.0);
+        let h: f64 = md(a, d+i+1);
+        let mut l: i64 = 0;
+        if h != 0.0 {
+            while l <= i { wd(a, d+l, md(v, (i+1)*k+l)/h); l = l + 1; }
+            j = 0;
+            while j <= i {
+                let mut g: f64 = 0.0;
+                l = 0;
+                while l <= i { g = g + md(v, (i+1)*k+l)*md(v, j*k+l); l = l + 1; }
+                l = 0;
+                while l <= i { wd(v, j*k+l, md(v, j*k+l) - g*md(a, d+l)); l = l + 1; }
+                j = j + 1;
+            }
+        }
+        l = 0;
+        while l <= i { wd(v, (i+1)*k+l, 0.0); l = l + 1; }
+        i = i + 1;
+    }
+    j = 0;
+    while j < k { wd(a, d+j, md(v, j*k+k-1)); wd(v, j*k+k-1, 0.0); j = j + 1; }
+    wd(v, k*k-1, 1.0);
+    i = 1;
+    while i < k { wd(a, o+i-1, md(a, o+i)); i = i + 1; }
+    wd(a, o+k-1, 0.0);
+    let mut shift: f64 = 0.0;
+    let mut tst: f64 = 0.0;
+    let mut l: i64 = 0;
+    while l < k {
+        let t: f64 = absd(md(a, d+l)) + absd(md(a, o+l));
+        if t > tst { tst = t; }
+        let small: f64 = 2.220446049250313e-16*tst;
+        let mut m: i64 = l;
+        while m < k - 1 && absd(md(a, o+m)) > small { m = m + 1; }
+        if m > l {
+            let mut turns: i64 = 0;
+            while turns < 60 && (turns == 0 || absd(md(a, o+l)) > small) {
+                turns = turns + 1;
+                let mut g: f64 = md(a, d+l);
+                let mut p: f64 = (md(a, d+l+1) - g)/(2.0*md(a, o+l));
+                let mut r: f64 = sqrt(p*p + 1.0);
+                if p < 0.0 { r = 0.0 - r; }
+                wd(a, d+l, md(a, o+l)/(p + r));
+                wd(a, d+l+1, md(a, o+l)*(p + r));
+                let dl1: f64 = md(a, d+l+1);
+                let h: f64 = g - md(a, d+l);
+                i = l + 2;
+                while i < k { wd(a, d+i, md(a, d+i) - h); i = i + 1; }
+                shift = shift + h;
+                p = md(a, d+m);
+                let mut c: f64 = 1.0;
+                let mut c2: f64 = 1.0;
+                let mut c3: f64 = 1.0;
+                let el1: f64 = md(a, o+l+1);
+                let mut s: f64 = 0.0;
+                let mut s2: f64 = 0.0;
+                i = m - 1;
+                while i >= l {
+                    c3 = c2;
+                    c2 = c;
+                    s2 = s;
+                    g = c*md(a, o+i);
+                    let q: f64 = c*p;
+                    r = sqrt(p*p + md(a, o+i)*md(a, o+i));
+                    wd(a, o+i+1, s*r);
+                    s = md(a, o+i)/r;
+                    c = p/r;
+                    p = c*md(a, d+i) - s*g;
+                    wd(a, d+i+1, q + s*(c*g + s*md(a, d+i)));
+                    j = 0;
+                    while j < k {
+                        let x: f64 = md(v, (i+1)*k+j);
+                        let y: f64 = md(v, i*k+j);
+                        wd(v, (i+1)*k+j, s*y + c*x);
+                        wd(v, i*k+j, c*y - s*x);
+                        j = j + 1;
+                    }
+                    i = i - 1;
+                }
+                p = (0.0 - s)*s2*c3*el1*md(a, o+l)/dl1;
+                wd(a, o+l, s*p);
+                wd(a, d+l, c*p);
+            }
+        }
+        wd(a, d+l, md(a, d+l) + shift);
+        wd(a, o+l, 0.0);
+        l = l + 1;
+    }
+    i = k - 1;
+    while i > 0 { wd(a, i*k+i, md(a, d+i)); i = i - 1; }
+    i = 0;
+    while i < k {
+        j = 0;
+        while j < k { if i != j { wd(a, i*k+j, 0.0); } j = j + 1; }
+        i = i + 1;
+    }
+    // Back from rows to columns.
+    i = 0;
+    while i < k {
+        j = 0;
+        while j < i { let t: f64 = md(v, i*k+j); wd(v, i*k+j, md(v, j*k+i)); wd(v, j*k+i, t); j = j + 1; }
+        i = i + 1;
+    }
+}
+
+// ---------------------------------------------------------------- neighbour search
+
+fn cell_of(v: f64, o: f64, inv: f64, n: i64) -> i64 {
+    let t: f64 = (v - o) * inv;
+    if t <= 0.0 { return 0; }
+    let c: i64 = t as i64;
+    if c >= n { return n - 1; }
+    c
+}
+// Counting sort of points into grid cells. start holds cells+1.
+// order lists point indices cell by cell, sx, sy, sz are coordinates in that order.
+pub fn grid_build(n: i64, x: *const f32, y: *const f32, z: *const f32, geo: *const f64,
+                  cell: *mut i32, start: *mut i64, order: *mut i32,
+                  sx: *mut f32, sy: *mut f32, sz: *mut f32) {
+    let nx: i64 = rd(geo, 4) as i64;
+    let ny: i64 = rd(geo, 5) as i64;
+    let nz: i64 = rd(geo, 6) as i64;
+    let total: i64 = nx*ny*nz;
+    let inv: f64 = rd(geo, 3);
+    let mut i: i64 = 0;
+    while i <= total { wl(start, i, 0); i = i + 1; }
+    i = 0;
+    while i < n {
+        let c: i64 = cell_of(rf(x, i) as f64, rd(geo, 0), inv, nx)
+            + nx*(cell_of(rf(y, i) as f64, rd(geo, 1), inv, ny)
+            + ny*cell_of(rf(z, i) as f64, rd(geo, 2), inv, nz));
+        wi(cell, i, c as i32);
+        wl(start, c, ml(start, c) + 1);
+        i = i + 1;
+    }
+    let mut s: i64 = 0;
+    i = 0;
+    while i <= total { let c: i64 = ml(start, i); wl(start, i, s); s = s + c; i = i + 1; }
+    i = 0;
+    while i < n {
+        let c: i64 = mi(cell, i) as i64;
+        let q: i64 = ml(start, c);
+        wi(order, q, i as i32);
+        wf(sx, q, rf(x, i));
+        wf(sy, q, rf(y, i));
+        wf(sz, q, rf(z, i));
+        wl(start, c, q + 1);
+        i = i + 1;
+    }
+    i = total;
+    while i > 0 { wl(start, i, ml(start, i-1)); i = i - 1; }
+    wl(start, 0, 0);
+}
+// Exact k nearest neighbours in 2D or 3D. For t in lo..hi the query is j = visit[t].
+// Ties go to the lower index. With own != 0 a point is not its own neighbour.
+// Missing neighbours are -1. dist holds Euclidean distances.
+pub fn grid_knn(lo: i64, hi: i64, visit: *const i32, qx: *const f32, qy: *const f32, qz: *const f32, own: i64,
+                geo: *const f64, start: *const i64, order: *const i32,
+                sx: *const f32, sy: *const f32, sz: *const f32, k: i64, idx: *mut i32, dist: *mut f32) {
+    let inv: f64 = rd(geo, 3);
+    let size: f64 = 1.0 / inv;
+    let nx: i64 = rd(geo, 4) as i64;
+    let ny: i64 = rd(geo, 5) as i64;
+    let nz: i64 = rd(geo, 6) as i64;
+    let mut t: i64 = lo;
+    while t < hi {
+        let j: i64 = ri(visit, t) as i64;
+        let px: f64 = rf(qx, j) as f64;
+        let py: f64 = rf(qy, j) as f64;
+        let pz: f64 = rf(qz, j) as f64;
+        let cx: i64 = cell_of(px, rd(geo, 0), inv, nx);
+        let cy: i64 = cell_of(py, rd(geo, 1), inv, ny);
+        let cz: i64 = cell_of(pz, rd(geo, 2), inv, nz);
+        let fx: f64 = (px - rd(geo, 0)) * inv - (cx as f64);
+        let fy: f64 = (py - rd(geo, 1)) * inv - (cy as f64);
+        let fz: f64 = (pz - rd(geo, 2)) * inv - (cz as f64);
+        let base: i64 = j * k;
+        let mut have: i64 = 0;
+        let mut worst: f64 = 1.0e300;
+        let mut r: i64 = 0;
+        let mut go: bool = true;
+        while go {
+            let mut c: i64 = cz - r;
+            if c < 0 { c = 0; }
+            while c <= cz + r && c < nz {
+                let face_z: bool = c == cz - r || c == cz + r;
+                let mut b: i64 = cy - r;
+                if b < 0 { b = 0; }
+                while b <= cy + r && b < ny {
+                    let whole: bool = face_z || b == cy - r || b == cy + r;
+                    let mut a: i64 = cx - r;
+                    while a <= cx + r {
+                        if a >= 0 && a < nx {
+                            let at: i64 = a + nx*(b + ny*c);
+                            let mut q: i64 = rl(start, at);
+                            let end: i64 = rl(start, at + 1);
+                            while q < end {
+                                let dx: f64 = (rf(sx, q) as f64) - px;
+                                let dy: f64 = (rf(sy, q) as f64) - py;
+                                let dz: f64 = (rf(sz, q) as f64) - pz;
+                                let d: f64 = dx*dx + dy*dy + dz*dz;
+                                let who: i32 = ri(order, q);
+                                if d <= worst && (own == 0 || (who as i64) != j) {
+                                    // Sorted insertion on (distance as f32, index).
+                                    let df: f32 = sqrt(d) as f32;
+                                    let mut s: i64 = have;
+                                    if have == k { s = k - 1; }
+                                    let mut take: bool = true;
+                                    if have == k {
+                                        let last: f32 = mf(dist, base + k - 1);
+                                        take = df < last || (df == last && who < mi(idx, base + k - 1));
+                                    }
+                                    if take {
+                                        while s > 0 && (mf(dist, base+s-1) > df
+                                              || (mf(dist, base+s-1) == df && mi(idx, base+s-1) > who)) {
+                                            wf(dist, base+s, mf(dist, base+s-1));
+                                            wi(idx, base+s, mi(idx, base+s-1));
+                                            s = s - 1;
+                                        }
+                                        wf(dist, base+s, df);
+                                        wi(idx, base+s, who);
+                                        if have < k { have = have + 1; }
+                                        if have == k {
+                                            let u: f64 = mf(dist, base + k - 1) as f64;
+                                            worst = u*u*1.000001;
+                                        }
+                                    }
+                                }
+                                q = q + 1;
+                            }
+                        }
+                        if whole || r == 0 { a = a + 1; } else { a = a + 2*r; }
+                    }
+                    b = b + 1;
+                }
+                c = c + 1;
+            }
+            // Distance to the nearest cell not yet visited.
+            let mut wall: f64 = 1.0e300;
+            let rr: f64 = r as f64;
+            if cx - r > 0 { wall = mind(wall, fx + rr); }
+            if cx + r < nx - 1 { wall = mind(wall, 1.0 - fx + rr); }
+            if cy - r > 0 { wall = mind(wall, fy + rr); }
+            if cy + r < ny - 1 { wall = mind(wall, 1.0 - fy + rr); }
+            if cz - r > 0 { wall = mind(wall, fz + rr); }
+            if cz + r < nz - 1 { wall = mind(wall, 1.0 - fz + rr); }
+            if wall > 1.0e299 { go = false; }
+            else {
+                let edge: f64 = wall * size;
+                if have == k && edge > 0.0 && edge*edge > worst { go = false; }
+            }
+            r = r + 1;
+        }
+        while have < k { wi(idx, base+have, 0-1); wf(dist, base+have, 0.0); have = have + 1; }
+        t = t + 1;
+    }
+}
+// Neighbours within radius. With fill == 0 only count[j] is written. Otherwise rows
+// starting at ip[j] receive sorted indices and distances.
+pub fn grid_radius(lo: i64, hi: i64, visit: *const i32, qx: *const f32, qy: *const f32, qz: *const f32, own: i64,
+                   geo: *const f64, start: *const i64, order: *const i32,
+                   sx: *const f32, sy: *const f32, sz: *const f32, radius: f64, fill: i64,
+                   count: *mut i64, ip: *const i64, idx: *mut i32, dist: *mut f32) {
+    let inv: f64 = rd(geo, 3);
+    let nx: i64 = rd(geo, 4) as i64;
+    let ny: i64 = rd(geo, 5) as i64;
+    let nz: i64 = rd(geo, 6) as i64;
+    let r2: f64 = radius*radius;
+    let mut t: i64 = lo;
+    while t < hi {
+        let j: i64 = ri(visit, t) as i64;
+        let px: f64 = rf(qx, j) as f64;
+        let py: f64 = rf(qy, j) as f64;
+        let pz: f64 = rf(qz, j) as f64;
+        let x0: i64 = cell_of(px - radius, rd(geo, 0), inv, nx);
+        let x1: i64 = cell_of(px + radius, rd(geo, 0), inv, nx);
+        let y0: i64 = cell_of(py - radius, rd(geo, 1), inv, ny);
+        let y1: i64 = cell_of(py + radius, rd(geo, 1), inv, ny);
+        let z0: i64 = cell_of(pz - radius, rd(geo, 2), inv, nz);
+        let z1: i64 = cell_of(pz + radius, rd(geo, 2), inv, nz);
+        let mut c: i64 = 0;
+        let mut base: i64 = 0;
+        if fill != 0 { base = rl(ip, j); }
+        let mut gz: i64 = z0;
+        while gz <= z1 {
+            let mut gy: i64 = y0;
+            while gy <= y1 {
+                let row: i64 = nx*(gy + ny*gz);
+                let mut q: i64 = rl(start, row + x0);
+                let end: i64 = rl(start, row + x1 + 1);
+                while q < end {
+                    let dx: f64 = (rf(sx, q) as f64) - px;
+                    let dy: f64 = (rf(sy, q) as f64) - py;
+                    let dz: f64 = (rf(sz, q) as f64) - pz;
+                    let d: f64 = dx*dx + dy*dy + dz*dz;
+                    if d <= r2 {
+                        let who: i32 = ri(order, q);
+                        if own == 0 || (who as i64) != j {
+                            if fill != 0 { wi(idx, base+c, who); wf(dist, base+c, sqrt(d) as f32); }
+                            c = c + 1;
+                        }
+                    }
+                    q = q + 1;
+                }
+                gy = gy + 1;
+            }
+            gz = gz + 1;
+        }
+        if fill != 0 { sort_pairs(idx, dist, base, base + c); } else { wl(count, j, c); }
+        t = t + 1;
+    }
+}
+// Symmetric CSR from directed k-neighbour lists. Two directed weights a and b join as
+// a + b - a*b, so unit weights stay 1 and fuzzy weights follow the UMAP union.
+// ix and w need 2*n*k entries. Returns the number of stored entries.
+pub fn symmetrize(n: i64, k: i64, idx: *const i32, val: *const f32, ip: *mut i64, ix: *mut i32, w: *mut f32) -> i64 {
+    let mut i: i64 = 0;
+    while i <= n { wl(ip, i, 0); i = i + 1; }
+    i = 0;
+    while i < n {
+        let mut s: i64 = 0;
+        while s < k {
+            let j: i64 = ri(idx, i*k+s) as i64;
+            if j >= 0 { wl(ip, i, ml(ip, i) + 1); wl(ip, j, ml(ip, j) + 1); }
+            s = s + 1;
+        }
+        i = i + 1;
+    }
+    let mut t: i64 = 0;
+    i = 0;
+    while i <= n { let c: i64 = ml(ip, i); wl(ip, i, t); t = t + c; i = i + 1; }
+    i = 0;
+    while i < n {
+        let mut s: i64 = 0;
+        while s < k {
+            let j: i64 = ri(idx, i*k+s) as i64;
+            if j >= 0 {
+                let v: f32 = rf(val, i*k+s);
+                let a: i64 = ml(ip, i);
+                wi(ix, a, j as i32);
+                wf(w, a, v);
+                wl(ip, i, a + 1);
+                let b: i64 = ml(ip, j);
+                wi(ix, b, i as i32);
+                wf(w, b, v);
+                wl(ip, j, b + 1);
+            }
+            s = s + 1;
+        }
+        i = i + 1;
+    }
+    i = n;
+    while i > 0 { wl(ip, i, ml(ip, i-1)); i = i - 1; }
+    wl(ip, 0, 0);
+    let mut out: i64 = 0;
+    i = 0;
+    let mut a: i64 = 0;
+    while i < n {
+        let b: i64 = ml(ip, i+1);
+        sort_pairs(ix, w, a, b);
+        wl(ip, i, out);
+        while a < b {
+            let j: i32 = mi(ix, a);
+            let mut v: f32 = mf(w, a);
+            a = a + 1;
+            while a < b && mi(ix, a) == j { let u: f32 = mf(w, a); v = v + u - v*u; a = a + 1; }
+            wi(ix, out, j);
+            wf(w, out, v);
+            out = out + 1;
+        }
+        i = i + 1;
+    }
+    wl(ip, n, out);
+    out
+}
+fn insert_neighbour(idx: *mut i32, dist: *mut f32, base: i64, k: i64, have: i64, who: i32, d: f32) -> i64 {
+    let mut s: i64 = have;
+    let mut h: i64 = have;
+    if have == k {
+        let last: f32 = mf(dist, base+k-1);
+        if d > last || (d == last && who > mi(idx, base+k-1)) { return have; }
+        s = k - 1;
+    } else { h = have + 1; }
+    while s > 0 && (mf(dist, base+s-1) > d || (mf(dist, base+s-1) == d && mi(idx, base+s-1) > who)) {
+        wf(dist, base+s, mf(dist, base+s-1));
+        wi(idx, base+s, mi(idx, base+s-1));
+        s = s - 1;
+    }
+    wf(dist, base+s, d);
+    wi(idx, base+s, who);
+    h
+}
+// Squared distance in f32 with eight accumulators, which the optimiser turns into SIMD.
+fn distance2(a: *const f32, i: i64, b: *const f32, j: i64, d: i64) -> f32 {
+    let mut s0: f32 = 0.0; let mut s1: f32 = 0.0; let mut s2: f32 = 0.0; let mut s3: f32 = 0.0;
+    let mut s4: f32 = 0.0; let mut s5: f32 = 0.0; let mut s6: f32 = 0.0; let mut s7: f32 = 0.0;
+    let mut t: i64 = 0;
+    while t + 8 <= d {
+        let d0: f32 = rf(a, i+t) - rf(b, j+t);
+        let d1: f32 = rf(a, i+t+1) - rf(b, j+t+1);
+        let d2: f32 = rf(a, i+t+2) - rf(b, j+t+2);
+        let d3: f32 = rf(a, i+t+3) - rf(b, j+t+3);
+        let d4: f32 = rf(a, i+t+4) - rf(b, j+t+4);
+        let d5: f32 = rf(a, i+t+5) - rf(b, j+t+5);
+        let d6: f32 = rf(a, i+t+6) - rf(b, j+t+6);
+        let d7: f32 = rf(a, i+t+7) - rf(b, j+t+7);
+        s0 = s0 + d0*d0; s1 = s1 + d1*d1; s2 = s2 + d2*d2; s3 = s3 + d3*d3;
+        s4 = s4 + d4*d4; s5 = s5 + d5*d5; s6 = s6 + d6*d6; s7 = s7 + d7*d7;
+        t = t + 8;
+    }
+    let mut s: f32 = ((s0+s4) + (s1+s5)) + ((s2+s6) + (s3+s7));
+    while t < d { let e: f32 = rf(a, i+t) - rf(b, j+t); s = s + e*e; t = t + 1; }
+    s
+}
+// k nearest rows in d dimensions through an inverted file: points are grouped in lists
+// around nc centres and the probe nearest lists are scanned. probe == nc is exact.
+// near and nd are scratch of size probe.
+pub fn dense_knn(lo: i64, hi: i64, d: i64, x: *const f32, nc: i64, centre: *const f32, start: *const i64,
+                 order: *const i32, probe: i64, k: i64, idx: *mut i32, dist: *mut f32,
+                 near: *mut i32, nd: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut np: i64 = 0;
+        let mut c: i64 = 0;
+        while c < nc {
+            np = insert_neighbour(near, nd, 0, probe, np, c as i32, distance2(x, i*d, centre, c*d, d));
+            c = c + 1;
+        }
+        let mut have: i64 = 0;
+        let mut p: i64 = 0;
+        while p < np {
+            let l: i64 = mi(near, p) as i64;
+            let mut q: i64 = rl(start, l);
+            let end: i64 = rl(start, l+1);
+            while q < end {
+                let j: i32 = ri(order, q);
+                if (j as i64) != i {
+                    let e: f32 = distance2(x, i*d, x, (j as i64)*d, d);
+                    if have < k || e <= mf(dist, i*k+k-1) { have = insert_neighbour(idx, dist, i*k, k, have, j, e); }
+                }
+                q = q + 1;
+            }
+            p = p + 1;
+        }
+        let mut s: i64 = 0;
+        while s < k {
+            if s < have { wf(dist, i*k+s, sqrt(mf(dist, i*k+s) as f64) as f32); }
+            else { wi(idx, i*k+s, 0-1); wf(dist, i*k+s, 0.0); }
+            s = s + 1;
+        }
+        i = i + 1;
+    }
+}
+
+// ---------------------------------------------------------------- spatial autocorrelation
+
+// out = [S0, S1, S2] of a CSR graph with sorted rows.
+pub fn graph_moments(n: i64, ip: *const i64, ix: *const i32, w: *const f32, col: *mut f64, out: *mut f64) {
+    let mut i: i64 = 0;
+    while i < n { wd(col, i, 0.0); i = i + 1; }
+    let mut s0: f64 = 0.0;
+    let mut s1: f64 = 0.0;
+    i = 0;
+    while i < n {
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let j: i64 = ri(ix, e) as i64;
+            let v: f64 = rf(w, e) as f64;
+            s0 = s0 + v;
+            ad(col, i, v);
+            ad(col, j, v);
+            let mut a: i64 = rl(ip, j);
+            let mut b: i64 = rl(ip, j+1);
+            let top: i64 = b;
+            while a < b { let m: i64 = (a+b)/2; if (ri(ix, m) as i64) < i { a = m + 1; } else { b = m; } }
+            // Pair sums: a missing reverse edge contributes its square once from this side.
+            if a < top && (ri(ix, a) as i64) == i {
+                let u: f64 = v + (rf(w, a) as f64);
+                s1 = s1 + 0.5*u*u;
+            } else { s1 = s1 + v*v; }
+            e = e + 1;
+        }
+        i = i + 1;
+    }
+    let mut s2: f64 = 0.0;
+    i = 0;
+    while i < n { let v: f64 = md(col, i); s2 = s2 + v*v; i = i + 1; }
+    wd(out, 0, s0);
+    wd(out, 1, s1);
+    wd(out, 2, s2);
+}
+// Moran's I and Geary's C of columns glo..ghi of a column-major block. kurt receives
+// the standardised fourth moment, needed for the randomisation variance.
+pub fn autocorrelation(glo: i64, ghi: i64, n: i64, ip: *const i64, ix: *const i32, w: *const f32, s0: f64,
+                       x: *const f32, moran: *mut f64, geary: *mut f64, kurt: *mut f64) {
+    let mut g: i64 = glo;
+    while g < ghi {
+        let b: i64 = g*n;
+        let mut mean: f64 = 0.0;
+        let mut i: i64 = 0;
+        while i < n { mean = mean + (rf(x, b+i) as f64); i = i + 1; }
+        mean = mean / (n as f64);
+        let mut m2: f64 = 0.0;
+        let mut m4: f64 = 0.0;
+        i = 0;
+        while i < n { let z: f64 = (rf(x, b+i) as f64) - mean; let q: f64 = z*z; m2 = m2 + q; m4 = m4 + q*q; i = i + 1; }
+        let mut num: f64 = 0.0;
+        let mut gap: f64 = 0.0;
+        i = 0;
+        while i < n {
+            let v: f64 = rf(x, b+i) as f64;
+            let zi: f64 = v - mean;
+            let mut lag: f64 = 0.0;
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end {
+                let u: f64 = rf(x, b + (ri(ix, e) as i64)) as f64;
+                let p: f64 = rf(w, e) as f64;
+                lag = lag + p*(u - mean);
+                gap = gap + p*(v - u)*(v - u);
+                e = e + 1;
+            }
+            num = num + zi*lag;
+            i = i + 1;
+        }
+        if m2 > 0.0 && s0 > 0.0 {
+            wd(moran, g, (n as f64)/s0 * num/m2);
+            wd(geary, g, ((n - 1) as f64)*gap/(2.0*s0*m2));
+            wd(kurt, g, (n as f64)*m4/(m2*m2));
+        } else { wd(moran, g, 0.0); wd(geary, g, 1.0); wd(kurt, g, 0.0); }
+        g = g + 1;
+    }
+}
+fn shuffle_i32(n: i64, s0: u64, p: *mut i32) {
+    let mut s: u64 = s0;
+    let mut i: i64 = n - 1;
+    while i > 0 {
+        s = advance(s);
+        let j: i64 = below(s, i + 1);
+        let t: i32 = mi(p, i);
+        wi(p, i, mi(p, j));
+        wi(p, j, t);
+        i = i - 1;
+    }
+}
+// Null Moran numerators sum_ij w_ij z_i z_j for permutations plo..phi of a centred column.
+pub fn moran_null(plo: i64, phi: i64, seed: i64, n: i64, ip: *const i64, ix: *const i32, w: *const f32,
+                  z: *const f32, perm: *mut i32, zp: *mut f32, out: *mut f64) {
+    let mut p: i64 = plo;
+    while p < phi {
+        let mut i: i64 = 0;
+        while i < n { wi(perm, i, i as i32); i = i + 1; }
+        shuffle_i32(n, stream(seed, p), perm);
+        i = 0;
+        while i < n { wf(zp, i, rf(z, mi(perm, i) as i64)); i = i + 1; }
+        let mut num: f64 = 0.0;
+        i = 0;
+        while i < n {
+            let mut lag: f64 = 0.0;
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end { lag = lag + (rf(w, e) as f64)*(mf(zp, ri(ix, e) as i64) as f64); e = e + 1; }
+            num = num + lag*(mf(zp, i) as f64);
+            i = i + 1;
+        }
+        wd(out, p, num);
+        p = p + 1;
+    }
+}
+// Weighted neighbour sum, or mean when mean != 0. own is the weight of the point itself.
+pub fn spatial_lag(lo: i64, hi: i64, ip: *const i64, ix: *const i32, w: *const f32, x: *const f32,
+                   own: f64, mean: i64, out: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut s: f64 = own*(rf(x, i) as f64);
+        let mut t: f64 = own;
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let v: f64 = rf(w, e) as f64;
+            s = s + v*(rf(x, ri(ix, e) as i64) as f64);
+            t = t + v;
+            e = e + 1;
+        }
+        if mean != 0 { if t > 0.0 { s = s/t; } else { s = 0.0; } }
+        wf(out, i, s as f32);
+        i = i + 1;
+    }
+}
+// Getis-Ord Gi* z-scores (the point itself has weight 1) and local Moran's I.
+pub fn local_statistics(lo: i64, hi: i64, n: i64, ip: *const i64, ix: *const i32, w: *const f32, x: *const f32,
+                        gstar: *mut f64, local: *mut f64) {
+    let nn: f64 = n as f64;
+    let mut mean: f64 = 0.0;
+    let mut i: i64 = 0;
+    while i < n { mean = mean + (rf(x, i) as f64); i = i + 1; }
+    mean = mean/nn;
+    let mut m2: f64 = 0.0;
+    i = 0;
+    while i < n { let z: f64 = (rf(x, i) as f64) - mean; m2 = m2 + z*z; i = i + 1; }
+    m2 = m2/nn;
+    let sd: f64 = sqrt(m2);
+    i = lo;
+    while i < hi {
+        let zi: f64 = (rf(x, i) as f64) - mean;
+        let mut lag: f64 = 0.0;
+        let mut sw: f64 = 1.0;
+        let mut sq: f64 = 1.0;
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let v: f64 = rf(w, e) as f64;
+            lag = lag + v*((rf(x, ri(ix, e) as i64) as f64) - mean);
+            sw = sw + v;
+            sq = sq + v*v;
+            e = e + 1;
+        }
+        let den: f64 = sd*sqrt((nn*sq - sw*sw)/(nn - 1.0));
+        if den > 0.0 { wd(gstar, i, (lag + zi)/den); } else { wd(gstar, i, 0.0); }
+        if m2 > 0.0 { wd(local, i, zi*lag/m2); } else { wd(local, i, 0.0); }
+        i = i + 1;
+    }
+}
+// Conditional permutation p-values for local Moran's I. For point i, neighbours are drawn
+// without replacement from the other points. pool is a scratch permutation of 0..n.
+pub fn local_moran_null(lo: i64, hi: i64, seed: i64, perms: i64, n: i64, ip: *const i64, w: *const f32,
+                        z: *const f32, local: *const f64, scale: f64, pool: *mut i32, pval: *mut f64) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let zi: f64 = rf(z, i) as f64;
+        let start: i64 = rl(ip, i);
+        let deg: i64 = rl(ip, i+1) - start;
+        let mut s: u64 = stream(seed, i);
+        let mut ge: i64 = 0;
+        let mut p: i64 = 0;
+        let mut a: i64 = 0;
+        if i == lo { while a < n { wi(pool, a, a as i32); a = a + 1; } }
+        while p < perms {
+            let mut lag: f64 = 0.0;
+            let mut t: i64 = 0;
+            while t < deg {
+                s = advance(s);
+                let mut j: i64 = t + below(s, n - t);
+                while (mi(pool, j) as i64) == i { s = advance(s); j = t + below(s, n - t); }
+                let u: i32 = mi(pool, j);
+                wi(pool, j, mi(pool, t));
+                wi(pool, t, u);
+                lag = lag + (rf(w, start+t) as f64)*(rf(z, mi(pool, t) as i64) as f64);
+                t = t + 1;
+            }
+            if zi*lag*scale >= rd(local, i) { ge = ge + 1; }
+            p = p + 1;
+        }
+        let mut low: i64 = perms - ge;
+        if ge < low { low = ge; }
+        wd(pval, i, ((low + 1) as f64)/((perms + 1) as f64));
+        i = i + 1;
+    }
+}
+
+// ---------------------------------------------------------------- cell types in space
+
+// Directed edge counts between labels, out[a*m+b].
+pub fn edge_counts(lo: i64, hi: i64, ip: *const i64, ix: *const i32, lab: *const i32, m: i64, out: *mut i64) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let a: i64 = (ri(lab, i) as i64)*m;
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let c: i64 = a + (ri(lab, ri(ix, e) as i64) as i64);
+            wl(out, c, ml(out, c) + 1);
+            e = e + 1;
+        }
+        i = i + 1;
+    }
+}
+// Label permutations plo..phi. Adds counts, squared counts and the number of
+// permutations at least as large as observed. perm (n) and cur (m*m) are scratch.
+pub fn edge_null(plo: i64, phi: i64, seed: i64, n: i64, ip: *const i64, ix: *const i32, lab: *const i32, m: i64,
+                 observed: *const i64, perm: *mut i32, cur: *mut i64, sum: *mut f64, sq: *mut f64, ge: *mut i64) {
+    let mm: i64 = m*m;
+    let mut p: i64 = plo;
+    while p < phi {
+        let mut i: i64 = 0;
+        while i < n { wi(perm, i, ri(lab, i)); i = i + 1; }
+        shuffle_i32(n, stream(seed, p), perm);
+        i = 0;
+        while i < mm { wl(cur, i, 0); i = i + 1; }
+        i = 0;
+        while i < n {
+            let a: i64 = (mi(perm, i) as i64)*m;
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end {
+                let c: i64 = a + (mi(perm, ri(ix, e) as i64) as i64);
+                wl(cur, c, ml(cur, c) + 1);
+                e = e + 1;
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while i < mm {
+            let c: i64 = ml(cur, i);
+            let v: f64 = c as f64;
+            ad(sum, i, v);
+            ad(sq, i, v*v);
+            if c >= rl(observed, i) { wl(ge, i, ml(ge, i) + 1); }
+            i = i + 1;
+        }
+        p = p + 1;
+    }
+}
+// Label fractions among neighbours, row-major n by m.
+pub fn composition(lo: i64, hi: i64, ip: *const i64, ix: *const i32, lab: *const i32, m: i64, own: i64, out: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let b: i64 = i*m;
+        let mut j: i64 = 0;
+        while j < m { wf(out, b+j, 0.0); j = j + 1; }
+        let mut c: i64 = 0;
+        if own != 0 { wf(out, b + (ri(lab, i) as i64), 1.0); c = 1; }
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let q: i64 = b + (ri(lab, ri(ix, e) as i64) as i64);
+            wf(out, q, mf(out, q) + 1.0);
+            c = c + 1;
+            e = e + 1;
+        }
+        if c > 0 {
+            j = 0;
+            while j < m { wf(out, b+j, ((mf(out, b+j) as f64)/(c as f64)) as f32); j = j + 1; }
+        }
+        i = i + 1;
+    }
+}
+// Shannon entropy (nats) and Simpson diversity of row-major fractions.
+pub fn diversity(lo: i64, hi: i64, m: i64, p: *const f32, shannon: *mut f32, simpson: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut h: f64 = 0.0;
+        let mut s: f64 = 1.0;
+        let mut j: i64 = 0;
+        while j < m {
+            let v: f64 = rf(p, i*m+j) as f64;
+            if v > 0.0 { h = h - v*ln(v); s = s - v*v; }
+            j = j + 1;
+        }
+        if s < 0.0 { s = 0.0; }
+        wf(shannon, i, h as f32);
+        wf(simpson, i, s as f32);
+        i = i + 1;
+    }
+}
+// Ordered pairs by distance bin and label, out[(bin*m + a)*m + b]. Bins have width
+// rmax/nb. box = [lx, ly, lz] turns on translation edge correction: a pair then counts
+// area / overlap instead of 1. A zero length leaves that axis out.
+pub fn pair_counts(lo: i64, hi: i64, geo: *const f64, start: *const i64, sx: *const f32, sy: *const f32,
+                   sz: *const f32, slab: *const i32, m: i64, nb: i64, rmax: f64, edges: i64,
+                   space: *const f64, out: *mut f64) {
+    let inv: f64 = rd(geo, 3);
+    let nx: i64 = rd(geo, 4) as i64;
+    let ny: i64 = rd(geo, 5) as i64;
+    let nz: i64 = rd(geo, 6) as i64;
+    let r2: f64 = rmax*rmax;
+    let scale: f64 = (nb as f64)/rmax;
+    let lx: f64 = rd(space, 0);
+    let ly: f64 = rd(space, 1);
+    let lz: f64 = rd(space, 2);
+    let mut i: i64 = lo;
+    while i < hi {
+        let px: f64 = rf(sx, i) as f64;
+        let py: f64 = rf(sy, i) as f64;
+        let pz: f64 = rf(sz, i) as f64;
+        let a: i64 = ri(slab, i) as i64;
+        let x0: i64 = cell_of(px - rmax, rd(geo, 0), inv, nx);
+        let x1: i64 = cell_of(px + rmax, rd(geo, 0), inv, nx);
+        let y0: i64 = cell_of(py - rmax, rd(geo, 1), inv, ny);
+        let y1: i64 = cell_of(py + rmax, rd(geo, 1), inv, ny);
+        let z0: i64 = cell_of(pz - rmax, rd(geo, 2), inv, nz);
+        let z1: i64 = cell_of(pz + rmax, rd(geo, 2), inv, nz);
+        let mut gz: i64 = z0;
+        while gz <= z1 {
+            let mut gy: i64 = y0;
+            while gy <= y1 {
+                let row: i64 = nx*(gy + ny*gz);
+                let mut q: i64 = rl(start, row + x0);
+                let end: i64 = rl(start, row + x1 + 1);
+                while q < end {
+                    let dx: f64 = (rf(sx, q) as f64) - px;
+                    let dy: f64 = (rf(sy, q) as f64) - py;
+                    let dz: f64 = (rf(sz, q) as f64) - pz;
+                    let d: f64 = dx*dx + dy*dy + dz*dz;
+                    if d <= r2 && q != i {
+                        let mut b: i64 = (sqrt(d)*scale) as i64;
+                        if b >= nb { b = nb - 1; }
+                        let mut v: f64 = 1.0;
+                        if edges != 0 {
+                            if lx > 0.0 { v = v*lx/(lx - absd(dx)); }
+                            if ly > 0.0 { v = v*ly/(ly - absd(dy)); }
+                            if lz > 0.0 { v = v*lz/(lz - absd(dz)); }
+                        }
+                        ad(out, (b*m + a)*m + (ri(slab, q) as i64), v);
+                    }
+                    q = q + 1;
+                }
+                gy = gy + 1;
+            }
+            gz = gz + 1;
+        }
+        i = i + 1;
+    }
+}
+// Ligand-receptor products over directed edges, summed by sender and receiver label.
+pub fn ligand_receptor(n: i64, ip: *const i64, ix: *const i32, lab: *const i32, m: i64,
+                       l: *const f32, r: *const f32, out: *mut f64) {
+    let mut i: i64 = 0;
+    while i < n {
+        let li: f64 = rf(l, i) as f64;
+        if li != 0.0 {
+            let a: i64 = (ri(lab, i) as i64)*m;
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end {
+                let j: i64 = ri(ix, e) as i64;
+                ad(out, a + (ri(lab, j) as i64), li*(rf(r, j) as f64));
+                e = e + 1;
+            }
+        }
+        i = i + 1;
+    }
+}
+// Null for ligand_receptor. mode 0 shuffles labels over all cells. mode 1 shuffles
+// receptor values among cells of one label, which keeps type-level expression fixed.
+// order lists cells by label with offsets first (m+1). Scratch: perm, rp, pl (n), cur (m*m).
+pub fn ligand_receptor_null(plo: i64, phi: i64, seed: i64, mode: i64, n: i64, ip: *const i64, ix: *const i32,
+                            lab: *const i32, m: i64, l: *const f32, r: *const f32, order: *const i32,
+                            first: *const i64, observed: *const f64, edges: *const f64,
+                            perm: *mut i32, rp: *mut f32, pl: *mut i32, cur: *mut f64, cure: *mut f64,
+                            sum: *mut f64, sq: *mut f64, ge: *mut i64) {
+    let mm: i64 = m*m;
+    let mut p: i64 = plo;
+    while p < phi {
+        let mut i: i64 = 0;
+        while i < mm { wd(cur, i, 0.0); wd(cure, i, 0.0); i = i + 1; }
+        if mode == 0 {
+            i = 0;
+            while i < n { wi(pl, i, ri(lab, i)); wf(rp, i, rf(r, i)); i = i + 1; }
+            shuffle_i32(n, stream(seed, p), pl);
+        } else {
+            i = 0;
+            while i < n { wi(pl, i, ri(lab, i)); wi(perm, i, ri(order, i)); i = i + 1; }
+            let mut s: u64 = stream(seed, p);
+            let mut c: i64 = 0;
+            while c < m {
+                let a: i64 = rl(first, c);
+                i = rl(first, c+1) - 1;
+                while i > a {
+                    s = advance(s);
+                    let j: i64 = a + below(s, i - a + 1);
+                    let t: i32 = mi(perm, i);
+                    wi(perm, i, mi(perm, j));
+                    wi(perm, j, t);
+                    i = i - 1;
+                }
+                c = c + 1;
+            }
+            i = 0;
+            while i < n { wf(rp, ri(order, i) as i64, rf(r, mi(perm, i) as i64)); i = i + 1; }
+        }
+        i = 0;
+        while i < n {
+            let li: f64 = rf(l, i) as f64;
+            let a: i64 = (mi(pl, i) as i64)*m;
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end {
+                let j: i64 = ri(ix, e) as i64;
+                let c: i64 = a + (mi(pl, j) as i64);
+                ad(cur, c, li*(mf(rp, j) as f64));
+                ad(cure, c, 1.0);
+                e = e + 1;
+            }
+            i = i + 1;
+        }
+        i = 0;
+        while i < mm {
+            let mut v: f64 = 0.0;
+            if md(cure, i) > 0.0 { v = md(cur, i)/md(cure, i); }
+            ad(sum, i, v);
+            ad(sq, i, v*v);
+            if v >= rd(observed, i)*0.999999999999 { wl(ge, i, ml(ge, i) + 1); }
+            i = i + 1;
+        }
+        p = p + 1;
+    }
+}
+
+// ---------------------------------------------------------------- clustering
+
+// Lloyd's algorithm with k-means++ seeding. centre is k by d. near (n) and size (k) are
+// scratch. Returns the within-cluster sum of squares.
+pub fn kmeans(n: i64, d: i64, x: *const f32, k: i64, seed: i64, rounds: i64,
+              lab: *mut i32, centre: *mut f32, acc: *mut f64, near: *mut f64, size: *mut i64) -> f64 {
+    let mut s: u64 = stream(seed, 0);
+    let mut i: i64 = 0;
+    while i < n { wd(near, i, 1.0e300); wi(lab, i, 0-1); i = i + 1; }
+    let mut pick: i64 = below(s, n);
+    let mut c: i64 = 0;
+    while c < k {
+        let mut j: i64 = 0;
+        while j < d { wf(centre, c*d+j, rf(x, pick*d+j)); j = j + 1; }
+        let mut total: f64 = 0.0;
+        i = 0;
+        while i < n {
+            let e: f64 = centre_distance(x, i*d, centre, c*d, d) as f64;
+            if e < md(near, i) { wd(near, i, e); }
+            total = total + md(near, i);
+            i = i + 1;
+        }
+        s = advance(s);
+        let mut u: f64 = uniform(s)*total;
+        pick = 0;
+        i = 0;
+        while i < n {
+            u = u - md(near, i);
+            pick = i;
+            if u <= 0.0 { i = n; }
+            i = i + 1;
+        }
+        c = c + 1;
+    }
+    let mut round: i64 = 0;
+    let mut cost: f64 = 0.0;
+    while round < rounds {
+        let mut moved: i64 = 0;
+        cost = 0.0;
+        c = 0;
+        while c < k*d { wd(acc, c, 0.0); c = c + 1; }
+        c = 0;
+        while c < k { wl(size, c, 0); c = c + 1; }
+        i = 0;
+        while i < n {
+            let mut best: f32 = centre_distance(x, i*d, centre, 0, d);
+            let mut at: i64 = 0;
+            c = 1;
+            while c < k {
+                let e: f32 = centre_distance(x, i*d, centre, c*d, d);
+                if e < best { best = e; at = c; }
+                c = c + 1;
+            }
+            if (mi(lab, i) as i64) != at { moved = moved + 1; wi(lab, i, at as i32); }
+            cost = cost + (best as f64);
+            wl(size, at, ml(size, at) + 1);
+            let mut j: i64 = 0;
+            while j < d { ad(acc, at*d+j, rf(x, i*d+j) as f64); j = j + 1; }
+            i = i + 1;
+        }
+        c = 0;
+        while c < k {
+            let t: i64 = ml(size, c);
+            if t > 0 {
+                let mut j: i64 = 0;
+                while j < d { wf(centre, c*d+j, (md(acc, c*d+j)/(t as f64)) as f32); j = j + 1; }
+            }
+            c = c + 1;
+        }
+        round = round + 1;
+        if moved == 0 { round = rounds; }
+    }
+    cost
+}
+fn centre_distance(x: *const f32, i: i64, c: *mut f32, j: i64, d: i64) -> f32 {
+    @unsafe { return distance2(x, i, c as usize as *const f32, j, d); }
+}
+// Nearest centre of each row.
+pub fn assign_centres(lo: i64, hi: i64, d: i64, x: *const f32, k: i64, centre: *const f32, lab: *mut i32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut best: f32 = distance2(x, i*d, centre, 0, d);
+        let mut at: i64 = 0;
+        let mut c: i64 = 1;
+        while c < k {
+            let e: f32 = distance2(x, i*d, centre, c*d, d);
+            if e < best { best = e; at = c; }
+            c = c + 1;
+        }
+        wi(lab, i, at as i32);
+        i = i + 1;
+    }
+}
+// Leiden, move phase: queue-based greedy modularity moves from the labels in comm.
+// deg are row sums, tot community sums, m2 the sum of all weights.
+// Scratch: queue, seen, touched (n i32) and link (n f64, zero on entry and exit).
+pub fn leiden_move(n: i64, ip: *const i64, ix: *const i32, w: *const f32, deg: *const f64, m2: f64,
+                   resolution: f64, seed: i64, comm: *mut i32, tot: *mut f64,
+                   queue: *mut i32, seen: *mut i32, touched: *mut i32, link: *mut f64) -> i64 {
+    let mut i: i64 = 0;
+    while i < n { wi(queue, i, i as i32); wi(seen, i, 1); i = i + 1; }
+    shuffle_i32(n, stream(seed, 0), queue);
+    let mut head: i64 = 0;
+    let mut waiting: i64 = n;
+    let mut moves: i64 = 0;
+    while waiting > 0 {
+        i = mi(queue, head) as i64;
+        head = head + 1;
+        if head == n { head = 0; }
+        waiting = waiting - 1;
+        wi(seen, i, 0);
+        let old: i64 = mi(comm, i) as i64;
+        let ki: f64 = rd(deg, i);
+        ad(tot, old, 0.0 - ki);
+        let mut nt: i64 = 0;
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let j: i64 = ri(ix, e) as i64;
+            if j != i {
+                let c: i64 = mi(comm, j) as i64;
+                if md(link, c) == 0.0 { wi(touched, nt, c as i32); nt = nt + 1; }
+                ad(link, c, rf(w, e) as f64);
+            }
+            e = e + 1;
+        }
+        let f: f64 = resolution*ki/m2;
+        let mut best: i64 = old;
+        let mut gain: f64 = md(link, old) - f*md(tot, old);
+        let mut t: i64 = 0;
+        while t < nt {
+            let c: i64 = mi(touched, t) as i64;
+            let g: f64 = md(link, c) - f*md(tot, c);
+            if g > gain + 0.000000000001 { gain = g; best = c; }
+            t = t + 1;
+        }
+        t = 0;
+        while t < nt { wd(link, mi(touched, t) as i64, 0.0); t = t + 1; }
+        ad(tot, best, ki);
+        if best != old {
+            wi(comm, i, best as i32);
+            moves = moves + 1;
+            e = rl(ip, i);
+            while e < end {
+                let j: i64 = ri(ix, e) as i64;
+                if j != i && mi(seen, j) == 0 && (mi(comm, j) as i64) != best {
+                    wi(seen, j, 1);
+                    let mut q: i64 = head + waiting;
+                    if q >= n { q = q - n; }
+                    wi(queue, q, j as i32);
+                    waiting = waiting + 1;
+                }
+                e = e + 1;
+            }
+        }
+    }
+    moves
+}
+// Leiden, refinement: inside each community, singletons merge greedily into connected
+// parts with a positive gain. part ends as the refined labels (not contiguous).
+// Scratch: size, touched (n i32), tot and link (n f64, link zero on entry and exit).
+pub fn leiden_refine(n: i64, ip: *const i64, ix: *const i32, w: *const f32, deg: *const f64, m2: f64,
+                     resolution: f64, comm: *const i32, ctot: *const f64, part: *mut i32,
+                     size: *mut i32, touched: *mut i32, tot: *mut f64, link: *mut f64, ext: *mut f64) {
+    let mut i: i64 = 0;
+    while i < n { wi(part, i, i as i32); wi(size, i, 1); wd(tot, i, rd(deg, i)); i = i + 1; }
+    // ext[p]: weight from part p to the rest of its community.
+    i = 0;
+    while i < n {
+        let mut s: f64 = 0.0;
+        let mut e: i64 = rl(ip, i);
+        while e < rl(ip, i+1) {
+            let j: i64 = ri(ix, e) as i64;
+            if j != i && ri(comm, j) == ri(comm, i) { s = s + (rf(w, e) as f64); }
+            e = e + 1;
+        }
+        wd(ext, i, s);
+        i = i + 1;
+    }
+    i = 0;
+    while i < n {
+        let c: i64 = ri(comm, i) as i64;
+        let ki: f64 = rd(deg, i);
+        let p: i64 = mi(part, i) as i64;
+        if mi(size, p) == 1 && md(ext, p) >= resolution*ki*(rd(ctot, c) - ki)/m2 {
+            let mut nt: i64 = 0;
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end {
+                let j: i64 = ri(ix, e) as i64;
+                if j != i && (ri(comm, j) as i64) == c {
+                    let q: i64 = mi(part, j) as i64;
+                    if md(link, q) == 0.0 { wi(touched, nt, q as i32); nt = nt + 1; }
+                    ad(link, q, rf(w, e) as f64);
+                }
+                e = e + 1;
+            }
+            let mut best: i64 = p;
+            let mut gain: f64 = 0.000000000001;
+            let mut t: i64 = 0;
+            while t < nt {
+                let q: i64 = mi(touched, t) as i64;
+                let tq: f64 = md(tot, q);
+                if md(ext, q) >= resolution*tq*(rd(ctot, c) - tq)/m2 {
+                    let g: f64 = md(link, q) - resolution*ki*tq/m2;
+                    if g > gain { gain = g; best = q; }
+                }
+                t = t + 1;
+            }
+            if best != p {
+                let l: f64 = md(link, best);
+                wd(ext, best, md(ext, best) + md(ext, p) - 2.0*l);
+                ad(tot, best, ki);
+                wd(tot, p, 0.0);
+                wi(size, best, mi(size, best) + 1);
+                wi(size, p, 0);
+                wi(part, i, best as i32);
+            }
+            t = 0;
+            while t < nt { wd(link, mi(touched, t) as i64, 0.0); t = t + 1; }
+        }
+        i = i + 1;
+    }
+}
+// Renumber labels to 0..count-1 in order of first use. map is scratch of size cap.
+pub fn compact(n: i64, lab: *mut i32, cap: i64, map: *mut i32) -> i64 {
+    let mut i: i64 = 0;
+    while i < cap { wi(map, i, 0-1); i = i + 1; }
+    let mut c: i32 = 0;
+    i = 0;
+    while i < n {
+        let k: i64 = mi(lab, i) as i64;
+        if mi(map, k) < 0 { wi(map, k, c); c = c + 1; }
+        wi(lab, i, mi(map, k));
+        i = i + 1;
+    }
+    c as i64
+}
+// Collapse a graph by labels 0..nc-1. Output arrays need the input nnz.
+// Scratch: first (nc+1 i64), member (n i32), touched (nc i32), link (nc f64, zero).
+pub fn collapse(n: i64, ip: *const i64, ix: *const i32, w: *const f32, lab: *const i32, nc: i64,
+                op: *mut i64, ox: *mut i32, ow: *mut f32,
+                first: *mut i64, member: *mut i32, touched: *mut i32, link: *mut f64) -> i64 {
+    let mut i: i64 = 0;
+    while i <= nc { wl(first, i, 0); i = i + 1; }
+    i = 0;
+    while i < n { let c: i64 = ri(lab, i) as i64; wl(first, c, ml(first, c) + 1); i = i + 1; }
+    let mut s: i64 = 0;
+    i = 0;
+    while i <= nc { let c: i64 = ml(first, i); wl(first, i, s); s = s + c; i = i + 1; }
+    i = 0;
+    while i < n {
+        let c: i64 = ri(lab, i) as i64;
+        let q: i64 = ml(first, c);
+        wi(member, q, i as i32);
+        wl(first, c, q + 1);
+        i = i + 1;
+    }
+    let mut out: i64 = 0;
+    let mut a: i64 = 0;
+    let mut c: i64 = 0;
+    while c < nc {
+        let b: i64 = ml(first, c);
+        wl(op, c, out);
+        let mut nt: i64 = 0;
+        while a < b {
+            i = mi(member, a) as i64;
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end {
+                let q: i64 = ri(lab, ri(ix, e) as i64) as i64;
+                if md(link, q) == 0.0 { wi(touched, nt, q as i32); nt = nt + 1; }
+                ad(link, q, rf(w, e) as f64);
+                e = e + 1;
+            }
+            a = a + 1;
+        }
+        let mut t: i64 = 0;
+        while t < nt {
+            let q: i64 = mi(touched, t) as i64;
+            wi(ox, out, q as i32);
+            wf(ow, out, md(link, q) as f32);
+            wd(link, q, 0.0);
+            out = out + 1;
+            t = t + 1;
+        }
+        sort_pairs(ox, ow, out - nt, out);
+        c = c + 1;
+    }
+    wl(op, nc, out);
+    out
+}
+// Connected components by breadth-first search. queue is scratch. Returns the count.
+pub fn components(n: i64, ip: *const i64, ix: *const i32, lab: *mut i32, queue: *mut i32) -> i64 {
+    let mut i: i64 = 0;
+    while i < n { wi(lab, i, 0-1); i = i + 1; }
+    let mut c: i32 = 0;
+    i = 0;
+    while i < n {
+        if mi(lab, i) < 0 {
+            wi(lab, i, c);
+            wi(queue, 0, i as i32);
+            let mut head: i64 = 0;
+            let mut tail: i64 = 1;
+            while head < tail {
+                let u: i64 = mi(queue, head) as i64;
+                head = head + 1;
+                let mut e: i64 = rl(ip, u);
+                let end: i64 = rl(ip, u+1);
+                while e < end {
+                    let j: i32 = ri(ix, e);
+                    if mi(lab, j as i64) < 0 { wi(lab, j as i64, c); wi(queue, tail, j); tail = tail + 1; }
+                    e = e + 1;
+                }
+            }
+            c = c + 1;
+        }
+        i = i + 1;
+    }
+    c as i64
+}
+// DBSCAN on a radius graph without self edges. Noise is -1.
+pub fn density_clusters(n: i64, ip: *const i64, ix: *const i32, least: i64, lab: *mut i32, queue: *mut i32) -> i64 {
+    let mut i: i64 = 0;
+    while i < n { wi(lab, i, 0-1); i = i + 1; }
+    let mut c: i32 = 0;
+    i = 0;
+    while i < n {
+        if mi(lab, i) < 0 && rl(ip, i+1) - rl(ip, i) + 1 >= least {
+            wi(lab, i, c);
+            wi(queue, 0, i as i32);
+            let mut head: i64 = 0;
+            let mut tail: i64 = 1;
+            while head < tail {
+                let u: i64 = mi(queue, head) as i64;
+                head = head + 1;
+                let mut e: i64 = rl(ip, u);
+                let end: i64 = rl(ip, u+1);
+                while e < end {
+                    let j: i64 = ri(ix, e) as i64;
+                    if mi(lab, j) < 0 {
+                        wi(lab, j, c);
+                        if rl(ip, j+1) - rl(ip, j) + 1 >= least { wi(queue, tail, j as i32); tail = tail + 1; }
+                    }
+                    e = e + 1;
+                }
+            }
+            c = c + 1;
+        }
+        i = i + 1;
+    }
+    c as i64
+}
+
+// ---------------------------------------------------------------- layout
+
+// UMAP local connectivity: weights exp(-(d - rho)/sigma) with sum log2(k + 1).
+// k leaves out the point itself, so UMAP would call this n_neighbors = k + 1.
+pub fn fuzzy_weights(lo: i64, hi: i64, k: i64, dist: *const f32, out: *mut f32) {
+    let target: f64 = ln((k + 1) as f64)/0.6931471805599453;
+    let mut i: i64 = lo;
+    while i < hi {
+        let b: i64 = i*k;
+        let rho: f64 = rf(dist, b) as f64;
+        let mut a: f64 = 0.0;
+        let mut c: f64 = 1.0e300;
+        let mut sigma: f64 = 1.0;
+        let mut it: i64 = 0;
+        while it < 64 {
+            let mut s: f64 = 0.0;
+            let mut j: i64 = 0;
+            while j < k {
+                let d: f64 = (rf(dist, b+j) as f64) - rho;
+                if d > 0.0 { s = s + exp(0.0 - d/sigma); } else { s = s + 1.0; }
+                j = j + 1;
+            }
+            if absd(s - target) < 0.00001 { it = 64; }
+            else {
+                if s > target { c = sigma; sigma = (a + c)*0.5; }
+                else { a = sigma; if c > 1.0e299 { sigma = sigma*2.0; } else { sigma = (a + c)*0.5; } }
+            }
+            it = it + 1;
+        }
+        let mut j: i64 = 0;
+        while j < k {
+            let d: f64 = (rf(dist, b+j) as f64) - rho;
+            if d > 0.0 { wf(out, b+j, exp(0.0 - d/sigma) as f32); } else { wf(out, b+j, 1.0); }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+fn clip4(x: f64) -> f64 { if x > 4.0 { return 4.0; } if x < 0.0 - 4.0 { return 0.0 - 4.0; } x }
+// Stochastic gradient layout with the kernel 1/(1 + a d^2), the UMAP curve with b = 1.
+// Runs epochs from..to of total on a dims-column row-major embedding.
+pub fn layout(from: i64, to: i64, total: i64, n: i64, dims: i64, ip: *const i64, ix: *const i32, w: *const f32,
+              a: f64, negatives: i64, rate: f64, seed: i64, y: *mut f32) {
+    let mut ep: i64 = from;
+    while ep < to {
+        let alpha: f64 = rate*(1.0 - (ep as f64)/(total as f64));
+        let mut s: u64 = stream(seed, ep);
+        let mut i: i64 = 0;
+        while i < n {
+            let mut e: i64 = rl(ip, i);
+            let end: i64 = rl(ip, i+1);
+            while e < end {
+                s = advance(s);
+                if uniform(s) < (rf(w, e) as f64) {
+                    let j: i64 = ri(ix, e) as i64;
+                    let mut d2: f64 = 0.0;
+                    let mut c: i64 = 0;
+                    while c < dims { let d: f64 = (mf(y, i*dims+c) as f64) - (mf(y, j*dims+c) as f64); d2 = d2 + d*d; c = c + 1; }
+                    let g: f64 = 0.0 - 2.0*a/(1.0 + a*d2);
+                    c = 0;
+                    while c < dims {
+                        let d: f64 = (mf(y, i*dims+c) as f64) - (mf(y, j*dims+c) as f64);
+                        let u: f64 = alpha*clip4(g*d);
+                        wf(y, i*dims+c, ((mf(y, i*dims+c) as f64) + u) as f32);
+                        wf(y, j*dims+c, ((mf(y, j*dims+c) as f64) - u) as f32);
+                        c = c + 1;
+                    }
+                    let mut q: i64 = 0;
+                    while q < negatives {
+                        s = advance(s);
+                        let o: i64 = below(s, n);
+                        if o != i {
+                            d2 = 0.0;
+                            c = 0;
+                            while c < dims { let d: f64 = (mf(y, i*dims+c) as f64) - (mf(y, o*dims+c) as f64); d2 = d2 + d*d; c = c + 1; }
+                            let r: f64 = 2.0/((0.001 + d2)*(1.0 + a*d2));
+                            c = 0;
+                            while c < dims {
+                                let d: f64 = (mf(y, i*dims+c) as f64) - (mf(y, o*dims+c) as f64);
+                                wf(y, i*dims+c, ((mf(y, i*dims+c) as f64) + alpha*clip4(r*d)) as f32);
+                                c = c + 1;
+                            }
+                        }
+                        q = q + 1;
+                    }
+                }
+                e = e + 1;
+            }
+            i = i + 1;
+        }
+        ep = ep + 1;
+    }
+}
+
+// ---------------------------------------------------------------- paths and fields
+
+// Multi-source Dijkstra over edge lengths. Sources have dist 0 on entry, others 1.0e300.
+// heap and place hold n. Returns the number of reached points.
+pub fn geodesic(n: i64, ip: *const i64, ix: *const i32, len: *const f32, dist: *mut f64,
+                heap: *mut i32, place: *mut i32) -> i64 {
+    let mut size: i64 = 0;
+    let mut i: i64 = 0;
+    while i < n {
+        wi(place, i, 0-1);
+        if md(dist, i) == 0.0 { wi(heap, size, i as i32); wi(place, i, size as i32); size = size + 1; }
+        i = i + 1;
+    }
+    let mut reached: i64 = 0;
+    while size > 0 {
+        let u: i64 = mi(heap, 0) as i64;
+        wi(place, u, 0-2);
+        reached = reached + 1;
+        size = size - 1;
+        if size > 0 {
+            let last: i32 = mi(heap, size);
+            let key: f64 = md(dist, last as i64);
+            let mut p: i64 = 0;
+            let mut go: bool = true;
+            while go && 2*p + 1 < size {
+                let mut c: i64 = 2*p + 1;
+                if c + 1 < size && md(dist, mi(heap, c+1) as i64) < md(dist, mi(heap, c) as i64) { c = c + 1; }
+                if md(dist, mi(heap, c) as i64) < key {
+                    wi(heap, p, mi(heap, c));
+                    wi(place, mi(heap, c) as i64, p as i32);
+                    p = c;
+                } else { go = false; }
+            }
+            wi(heap, p, last);
+            wi(place, last as i64, p as i32);
+        }
+        let du: f64 = md(dist, u);
+        let mut e: i64 = rl(ip, u);
+        let end: i64 = rl(ip, u+1);
+        while e < end {
+            let v: i64 = ri(ix, e) as i64;
+            let d: f64 = du + (rf(len, e) as f64);
+            if mi(place, v) != 0-2 && d < md(dist, v) {
+                wd(dist, v, d);
+                let mut p: i64 = mi(place, v) as i64;
+                if p < 0 { p = size; size = size + 1; }
+                let mut go: bool = true;
+                while go && p > 0 {
+                    let q: i64 = (p - 1)/2;
+                    let o: i32 = mi(heap, q);
+                    if md(dist, o as i64) > d { wi(heap, p, o); wi(place, o as i64, p as i32); p = q; }
+                    else { go = false; }
+                }
+                wi(heap, p, v as i32);
+                wi(place, v, p as i32);
+            }
+            e = e + 1;
+        }
+    }
+    reached
+}
+// Least-squares gradient of a scalar over graph neighbours, in 2D (flat != 0) or 3D.
+pub fn gradient_field(lo: i64, hi: i64, ip: *const i64, ix: *const i32, x: *const f32, y: *const f32, z: *const f32,
+                      f: *const f32, flat: i64, gx: *mut f32, gy: *mut f32, gz: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut a: f64 = 0.0; let mut b: f64 = 0.0; let mut c: f64 = 0.0;
+        let mut d: f64 = 0.0; let mut g: f64 = 0.0; let mut h: f64 = 0.0;
+        let mut u: f64 = 0.0; let mut v: f64 = 0.0; let mut q: f64 = 0.0;
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let j: i64 = ri(ix, e) as i64;
+            let dx: f64 = (rf(x, j) as f64) - (rf(x, i) as f64);
+            let dy: f64 = (rf(y, j) as f64) - (rf(y, i) as f64);
+            let dz: f64 = (rf(z, j) as f64) - (rf(z, i) as f64);
+            let df: f64 = (rf(f, j) as f64) - (rf(f, i) as f64);
+            a = a + dx*dx; b = b + dx*dy; c = c + dx*dz; d = d + dy*dy; g = g + dy*dz; h = h + dz*dz;
+            u = u + dx*df; v = v + dy*df; q = q + dz*df;
+            e = e + 1;
+        }
+        let mut rx: f64 = 0.0; let mut ry: f64 = 0.0; let mut rz: f64 = 0.0;
+        if flat != 0 {
+            let det: f64 = a*d - b*b;
+            if det > 0.000000000001*a*d { rx = (u*d - v*b)/det; ry = (a*v - b*u)/det; }
+        } else {
+            let det: f64 = a*(d*h - g*g) - b*(b*h - g*c) + c*(b*g - d*c);
+            if det > 0.000000000001*a*d*h {
+                rx = (u*(d*h - g*g) - b*(v*h - g*q) + c*(v*g - d*q))/det;
+                ry = (a*(v*h - g*q) - u*(b*h - g*c) + c*(b*q - v*c))/det;
+                rz = (a*(d*q - v*g) - b*(b*q - v*c) + u*(b*g - d*c))/det;
+            }
+        }
+        wf(gx, i, rx as f32);
+        wf(gy, i, ry as f32);
+        wf(gz, i, rz as f32);
+        i = i + 1;
+    }
+}
+
+// ---------------------------------------------------------------- volumes and surfaces
+
+// Trilinear deposit of weighted points into a grid of nodes at geo origin and spacing.
+pub fn voxelize(n: i64, x: *const f32, y: *const f32, z: *const f32, w: *const f32, geo: *const f64, vol: *mut f32) {
+    let inv: f64 = rd(geo, 3);
+    let nx: i64 = rd(geo, 4) as i64;
+    let ny: i64 = rd(geo, 5) as i64;
+    let nz: i64 = rd(geo, 6) as i64;
+    let mut i: i64 = 0;
+    while i < n {
+        let px: f64 = ((rf(x, i) as f64) - rd(geo, 0))*inv;
+        let py: f64 = ((rf(y, i) as f64) - rd(geo, 1))*inv;
+        let pz: f64 = ((rf(z, i) as f64) - rd(geo, 2))*inv;
+        if px >= 0.0 && py >= 0.0 && pz >= 0.0 {
+            let a: i64 = px as i64;
+            let b: i64 = py as i64;
+            let c: i64 = pz as i64;
+            if a < nx - 1 && b < ny - 1 && c < nz - 1 {
+                let u: f64 = px - (a as f64);
+                let v: f64 = py - (b as f64);
+                let q: f64 = pz - (c as f64);
+                let m: f64 = rf(w, i) as f64;
+                let mut t: i64 = 0;
+                while t < 8 {
+                    let da: i64 = t & 1;
+                    let db: i64 = (t >> 1) & 1;
+                    let dc: i64 = t >> 2;
+                    let mut k: f64 = m;
+                    if da == 1 { k = k*u; } else { k = k*(1.0 - u); }
+                    if db == 1 { k = k*v; } else { k = k*(1.0 - v); }
+                    if dc == 1 { k = k*q; } else { k = k*(1.0 - q); }
+                    let at: i64 = a + da + nx*(b + db + ny*(c + dc));
+                    wf(vol, at, mf(vol, at) + (k as f32));
+                    t = t + 1;
+                }
+            }
+        }
+        i = i + 1;
+    }
+}
+// Separable Gaussian along one axis. line is scratch of the axis length.
+pub fn blur_axis(nx: i64, ny: i64, nz: i64, axis: i64, sigma: f64, vol: *mut f32, line: *mut f64) {
+    if sigma <= 0.0 { return; }
+    let mut len: i64 = nx;
+    let mut step: i64 = 1;
+    let mut rows: i64 = ny*nz;
+    if axis == 1 { len = ny; step = nx; rows = nx*nz; }
+    if axis == 2 { len = nz; step = nx*ny; rows = nx*ny; }
+    let reach: i64 = (sigma*3.0 + 0.999999) as i64;
+    let mut r: i64 = 0;
+    while r < rows {
+        let mut base: i64 = r*nx;
+        if axis == 1 { base = (r % nx) + (r/nx)*nx*ny; }
+        if axis == 2 { base = r; }
+        let mut i: i64 = 0;
+        while i < len { wd(line, i, mf(vol, base + i*step) as f64); i = i + 1; }
+        i = 0;
+        while i < len {
+            let mut s: f64 = 0.0;
+            let mut t: f64 = 0.0;
+            let mut o: i64 = 0 - reach;
+            let mut g: f64 = exp(0.0 - ((reach*reach) as f64)/(2.0*sigma*sigma));
+            let ratio: f64 = exp(0.0 - 1.0/(sigma*sigma));
+            let mut f: f64 = exp(((2*reach - 1) as f64)/(2.0*sigma*sigma));
+            while o <= reach {
+                let j: i64 = i + o;
+                t = t + g;
+                if j >= 0 && j < len { s = s + g*md(line, j); }
+                g = g*f;
+                f = f*ratio;
+                o = o + 1;
+            }
+            wf(vol, base + i*step, (s/t) as f32);
+            i = i + 1;
+        }
+        r = r + 1;
+    }
+}
+fn corner(c: i64, axis: i64) -> i64 {
+    // Cube corners numbered by bits x, y, z.
+    if axis == 0 { return c & 1; }
+    if axis == 1 { return (c >> 1) & 1; }
+    c >> 2
+}
+fn tet_corner(t: i64, v: i64) -> i64 {
+    // Six tetrahedra around the 0-7 diagonal.
+    if v == 0 { return 0; }
+    if v == 3 { return 7; }
+    if t == 0 { if v == 1 { return 1; } return 3; }
+    if t == 1 { if v == 1 { return 3; } return 2; }
+    if t == 2 { if v == 1 { return 2; } return 6; }
+    if t == 3 { if v == 1 { return 6; } return 4; }
+    if t == 4 { if v == 1 { return 4; } return 5; }
+    if v == 1 { return 5; }
+    1
+}
+fn put_cut(vol: *const f32, nx: i64, ny: i64, a: i64, b: i64, c: i64, p: i64, q: i64, iso: f64,
+           geo: *const f64, out: *mut f32, at: i64) {
+    let vp: f64 = rf(vol, a + corner(p,0) + nx*(b + corner(p,1) + ny*(c + corner(p,2)))) as f64;
+    let vq: f64 = rf(vol, a + corner(q,0) + nx*(b + corner(q,1) + ny*(c + corner(q,2)))) as f64;
+    let t: f64 = (iso - vp)/(vq - vp);
+    let size: f64 = 1.0/rd(geo, 3);
+    let mut k: i64 = 0;
+    while k < 3 {
+        let mut o: i64 = a;
+        if k == 1 { o = b; }
+        if k == 2 { o = c; }
+        let u: f64 = (o + corner(p,k)) as f64;
+        let d: f64 = (corner(q,k) - corner(p,k)) as f64;
+        wf(out, at + k, (rd(geo, k) + (u + t*d)*size) as f32);
+        k = k + 1;
+    }
+}
+// Isosurface by marching tetrahedra. Writes 9 floats per triangle while room remains and
+// always returns the full triangle count, so a first call with cap 0 sizes the buffer.
+// Triangles wind so that their normals point to lower values.
+pub fn isosurface(vol: *const f32, geo: *const f64, iso: f64, cap: i64, out: *mut f32) -> i64 {
+    let nx: i64 = rd(geo, 4) as i64;
+    let ny: i64 = rd(geo, 5) as i64;
+    let nz: i64 = rd(geo, 6) as i64;
+    let mut count: i64 = 0;
+    let mut c: i64 = 0;
+    while c < nz - 1 {
+        let mut b: i64 = 0;
+        while b < ny - 1 {
+            let mut a: i64 = 0;
+            while a < nx - 1 {
+                let mut code: i64 = 0;
+                let mut q: i64 = 0;
+                while q < 8 {
+                    let v: f64 = rf(vol, a + corner(q,0) + nx*(b + corner(q,1) + ny*(c + corner(q,2)))) as f64;
+                    if v > iso { code = code | (1 << q); }
+                    q = q + 1;
+                }
+                if code != 0 && code != 255 {
+                    let mut t: i64 = 0;
+                    while t < 6 {
+                        // Split the four corners into those inside (first) and outside.
+                        let mut p0: i64 = 0; let mut p1: i64 = 0; let mut p2: i64 = 0; let mut p3: i64 = 0;
+                        let mut inside: i64 = 0;
+                        let mut odd: i64 = 0;
+                        q = 0;
+                        while q < 4 {
+                            let w: i64 = tet_corner(t, q);
+                            if ((code >> w) & 1) == 1 {
+                                if inside == 0 { p0 = w; }
+                                if inside == 1 { p1 = w; }
+                                if inside == 2 { p2 = w; }
+                                if inside == 3 { p3 = w; }
+                                odd = odd + (q - inside);
+                                inside = inside + 1;
+                            }
+                            q = q + 1;
+                        }
+                        let mut s: i64 = inside;
+                        q = 0;
+                        while q < 4 {
+                            let w: i64 = tet_corner(t, q);
+                            if ((code >> w) & 1) == 0 {
+                                if s == 0 { p0 = w; }
+                                if s == 1 { p1 = w; }
+                                if s == 2 { p2 = w; }
+                                if s == 3 { p3 = w; }
+                                s = s + 1;
+                            }
+                            q = q + 1;
+                        }
+                        // odd is the parity of that permutation, which fixes the winding.
+                        if (odd & 1) == 0 {
+                            if inside == 1 { let h: i64 = p2; p2 = p3; p3 = h; }
+                            else { let h: i64 = p0; p0 = p1; p1 = h; }
+                        }
+                        if inside == 1 {
+                            if count < cap {
+                                put_cut(vol, nx, ny, a, b, c, p0, p1, iso, geo, out, count*9);
+                                put_cut(vol, nx, ny, a, b, c, p0, p3, iso, geo, out, count*9+3);
+                                put_cut(vol, nx, ny, a, b, c, p0, p2, iso, geo, out, count*9+6);
+                            }
+                            count = count + 1;
+                        }
+                        if inside == 3 {
+                            if count < cap {
+                                put_cut(vol, nx, ny, a, b, c, p3, p0, iso, geo, out, count*9);
+                                put_cut(vol, nx, ny, a, b, c, p3, p2, iso, geo, out, count*9+3);
+                                put_cut(vol, nx, ny, a, b, c, p3, p1, iso, geo, out, count*9+6);
+                            }
+                            count = count + 1;
+                        }
+                        if inside == 2 {
+                            if count + 1 < cap {
+                                put_cut(vol, nx, ny, a, b, c, p0, p2, iso, geo, out, count*9);
+                                put_cut(vol, nx, ny, a, b, c, p0, p3, iso, geo, out, count*9+6);
+                                put_cut(vol, nx, ny, a, b, c, p1, p2, iso, geo, out, count*9+3);
+                                put_cut(vol, nx, ny, a, b, c, p1, p2, iso, geo, out, count*9+9);
+                                put_cut(vol, nx, ny, a, b, c, p0, p3, iso, geo, out, count*9+15);
+                                put_cut(vol, nx, ny, a, b, c, p1, p3, iso, geo, out, count*9+12);
+                            }
+                            count = count + 2;
+                        }
+                        t = t + 1;
+                    }
+                }
+                a = a + 1;
+            }
+            b = b + 1;
+        }
+        c = c + 1;
+    }
+    count
+}
+
+// ---------------------------------------------------------------- display
+
+// Level of detail for a quadtree. At level v the plane has (side * 2^v)^2 slots and the
+// first unplaced point in an empty slot takes it. Points left after the last level
+// stay there. Reading levels 0..v gives an even sample. box = [x0, y0, 1/width].
+// bits needs (side * 2^(levels-1))^2 / 8 bytes, zeroed by this call.
+pub fn detail_levels(n: i64, x: *const f32, y: *const f32, frame: *const f64, side: i64, levels: i64,
+                     level: *mut u8, bits: *mut u8) {
+    let mut i: i64 = 0;
+    while i < n { wb(level, i, 255); i = i + 1; }
+    let mut v: i64 = 0;
+    while v < levels {
+        let w: i64 = side << v;
+        let bytes: i64 = (w*w + 7)/8;
+        i = 0;
+        while i < bytes { wb(bits, i, 0); i = i + 1; }
+        let scale: f64 = rd(frame, 2)*(w as f64);
+        i = 0;
+        while i < n {
+            if mb(level, i) == 255 {
+                let a: i64 = cell_of(rf(x, i) as f64, rd(frame, 0), scale, w);
+                let b: i64 = cell_of(rf(y, i) as f64, rd(frame, 1), scale, w);
+                let at: i64 = b*w + a;
+                let m: u8 = (1 << (at & 7)) as u8;
+                let old: u8 = mb(bits, at >> 3);
+                if (old & m) == 0 || v == levels - 1 {
+                    wb(bits, at >> 3, old | m);
+                    wb(level, i, v as u8);
+                }
+            }
+            i = i + 1;
+        }
+        v = v + 1;
+    }
+}
+// Software point renderer for 2D and 3D. m is a column-major 4x4 clip matrix. Each
+// visible point covers a disc of radius size pixels, with the nearest kept per pixel.
+// hit receives index+1. Returns the number of points in view.
+pub fn raster(n: i64, x: *const f32, y: *const f32, z: *const f32, show: *const i32, m: *const f64,
+              width: i64, height: i64, size: f64, perspective: i64, depth: *mut f32, hit: *mut i32) -> i64 {
+    let mut i: i64 = 0;
+    while i < width*height { wf(depth, i, 1.0e30); wi(hit, i, 0); i = i + 1; }
+    let mut seen: i64 = 0;
+    i = 0;
+    while i < n {
+        if ri(show, i) != 0 {
+            let px: f64 = rf(x, i) as f64;
+            let py: f64 = rf(y, i) as f64;
+            let pz: f64 = rf(z, i) as f64;
+            let cw: f64 = rd(m,3)*px + rd(m,7)*py + rd(m,11)*pz + rd(m,15);
+            if cw > 0.0 {
+                let u: f64 = ((rd(m,0)*px + rd(m,4)*py + rd(m,8)*pz + rd(m,12))/cw + 1.0)*0.5*(width as f64);
+                let v: f64 = (1.0 - (rd(m,1)*px + rd(m,5)*py + rd(m,9)*pz + rd(m,13))/cw)*0.5*(height as f64);
+                let d: f32 = ((rd(m,2)*px + rd(m,6)*py + rd(m,10)*pz + rd(m,14))/cw) as f32;
+                let mut r: f64 = size;
+                if perspective != 0 { r = size/cw; }
+                if u + r >= 0.0 && v + r >= 0.0 && u - r < (width as f64) && v - r < (height as f64) {
+                    seen = seen + 1;
+                    let mut b: i64 = 0;
+                    if v - r > 0.0 { b = (v - r) as i64; }
+                    while b < height && (b as f64) <= v + r {
+                        let mut a: i64 = 0;
+                        if u - r > 0.0 { a = (u - r) as i64; }
+                        while a < width && (a as f64) <= u + r {
+                            let dx: f64 = (a as f64) + 0.5 - u;
+                            let dy: f64 = (b as f64) + 0.5 - v;
+                            if dx*dx + dy*dy <= r*r || (r < 0.75 && absd(dx) <= 0.5 && absd(dy) <= 0.5) {
+                                let at: i64 = b*width + a;
+                                if d <= mf(depth, at) { wf(depth, at, d); wi(hit, at, (i + 1) as i32); }
+                            }
+                            a = a + 1;
+                        }
+                        b = b + 1;
+                    }
+                }
+            }
+        }
+        i = i + 1;
+    }
+    seen
+}
+// Colour deconvolution of packed RGB. lut maps a byte to optical density, inv is the
+// inverse stain matrix (3 by 3, row-major).
+pub fn unmix_stains(lo: i64, hi: i64, rgb: *const u8, lut: *const f64, inv: *const f64, out: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let r: f64 = rd(lut, rb(rgb, 3*i) as i64);
+        let g: f64 = rd(lut, rb(rgb, 3*i+1) as i64);
+        let b: f64 = rd(lut, rb(rgb, 3*i+2) as i64);
+        let mut c: i64 = 0;
+        while c < 3 { wf(out, 3*i+c, (r*rd(inv, c) + g*rd(inv, 3+c) + b*rd(inv, 6+c)) as f32); c = c + 1; }
+        i = i + 1;
+    }
+}
+// Harmony (Korsunsky et al. 2019), one block of cells. x holds unit rows, y unit centres, r the soft
+// memberships. The block is taken out of the batch table, assigned again and put back.
+// seen is k by nb, total has k values, share is the batch fraction. Scratch: push (k by nb).
+pub fn harmony_block(lo: i64, hi: i64, order: *const i32, d: i64, x: *const f32, k: i64, y: *const f32,
+                     batch: *const i32, nb: i64, share: *const f64, sigma: f64, theta: f64,
+                     r: *mut f32, seen: *mut f64, total: *mut f64, push: *mut f64) {
+    let mut q: i64 = lo;
+    while q < hi {
+        let i: i64 = ri(order, q) as i64;
+        let b: i64 = ri(batch, i) as i64;
+        let mut c: i64 = 0;
+        while c < k {
+            let v: f64 = mf(r, i*k+c) as f64;
+            wd(seen, c*nb+b, md(seen, c*nb+b) - v);
+            wd(total, c, md(total, c) - v);
+            c = c + 1;
+        }
+        q = q + 1;
+    }
+    let mut c: i64 = 0;
+    while c < k {
+        let mut b: i64 = 0;
+        while b < nb {
+            let want: f64 = md(total, c)*rd(share, b) + 1.0;
+            let have: f64 = md(seen, c*nb+b) + 1.0;
+            wd(push, c*nb+b, theta*(ln(want) - ln(have)));
+            b = b + 1;
+        }
+        c = c + 1;
+    }
+    q = lo;
+    while q < hi {
+        let i: i64 = ri(order, q) as i64;
+        let b: i64 = ri(batch, i) as i64;
+        soft_row(i, b, d, x, k, y, nb, sigma, push, r);
+        c = 0;
+        while c < k {
+            let v: f64 = mf(r, i*k+c) as f64;
+            wd(seen, c*nb+b, md(seen, c*nb+b) + v);
+            wd(total, c, md(total, c) + v);
+            c = c + 1;
+        }
+        q = q + 1;
+    }
+}
+// Soft memberships of one unit row: exp(-distance/sigma) times the batch term, summing to one.
+fn soft_row(i: i64, b: i64, d: i64, x: *const f32, k: i64, y: *const f32, nb: i64, sigma: f64, push: *mut f64, r: *mut f32) {
+    let mut top: f64 = 0.0 - 1.0e300;
+    let mut c: i64 = 0;
+    while c < k {
+        // For unit vectors, 2(1 - cos) is the squared distance.
+        let v: f64 = (0.0 - (distance2(x, i*d, y, c*d, d) as f64))/sigma + md(push, c*nb+b);
+        wf(r, i*k+c, v as f32);
+        if v > top { top = v; }
+        c = c + 1;
+    }
+    let mut sum: f64 = 0.0;
+    c = 0;
+    while c < k {
+        let e: f64 = (mf(r, i*k+c) as f64) - top;
+        let mut v: f64 = 0.0;
+        if e > 0.0 - 14.0 { v = exp(e); }
+        wf(r, i*k+c, v as f32);
+        sum = sum + v;
+        c = c + 1;
+    }
+    c = 0;
+    while c < k { wf(r, i*k+c, ((mf(r, i*k+c) as f64)/sum) as f32); c = c + 1; }
+}
+// The same memberships for cells that took no part in the fit, with the batch term as it was.
+pub fn harmony_assign(lo: i64, hi: i64, d: i64, x: *const f32, k: i64, y: *const f32, batch: *const i32, nb: i64,
+                      sigma: f64, push: *mut f64, r: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi { soft_row(i, ri(batch, i) as i64, d, x, k, y, nb, sigma, push, r); i = i + 1; }
+}
+// Membership-weighted sums of rows, out is k by nb by d.
+pub fn harmony_sums(n: i64, d: i64, x: *const f32, k: i64, r: *const f32, batch: *const i32, nb: i64, out: *mut f64) {
+    let mut i: i64 = 0;
+    while i < n {
+        let b: i64 = ri(batch, i) as i64;
+        let mut c: i64 = 0;
+        while c < k {
+            let v: f64 = rf(r, i*k+c) as f64;
+            if v > 1.0e-6 {
+                let at: i64 = (c*nb+b)*d;
+                let mut t: i64 = 0;
+                while t < d { wd(out, at+t, md(out, at+t) + v*(rf(x, i*d+t) as f64)); t = t + 1; }
+            }
+            c = c + 1;
+        }
+        i = i + 1;
+    }
+}
+// Take the batch offsets (k by nb by d) out of the rows.
+pub fn harmony_correct(lo: i64, hi: i64, d: i64, x: *const f32, k: i64, r: *const f32, batch: *const i32, nb: i64,
+                       offset: *const f64, out: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let b: i64 = ri(batch, i) as i64;
+        let mut t: i64 = 0;
+        while t < d { wf(out, i*d+t, rf(x, i*d+t)); t = t + 1; }
+        let mut c: i64 = 0;
+        while c < k {
+            let v: f64 = rf(r, i*k+c) as f64;
+            if v > 1.0e-6 {
+                let at: i64 = (c*nb+b)*d;
+                t = 0;
+                while t < d { wf(out, i*d+t, ((mf(out, i*d+t) as f64) - v*rd(offset, at+t)) as f32); t = t + 1; }
+            }
+            c = c + 1;
+        }
+        i = i + 1;
+    }
+}
+// Average of the neighbours' rows, for spatial domains.
+pub fn neighbour_mean(lo: i64, hi: i64, ip: *const i64, ix: *const i32, d: i64, x: *const f32, out: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let b: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        let mut t: i64 = 0;
+        while t < d { wf(out, i*d+t, 0.0); t = t + 1; }
+        let mut e: i64 = b;
+        while e < end {
+            let j: i64 = (ri(ix, e) as i64)*d;
+            t = 0;
+            while t < d { wf(out, i*d+t, mf(out, i*d+t) + rf(x, j+t)); t = t + 1; }
+            e = e + 1;
+        }
+        if end > b {
+            t = 0;
+            while t < d { wf(out, i*d+t, ((mf(out, i*d+t) as f64)/((end-b) as f64)) as f32); t = t + 1; }
+        }
+        i = i + 1;
+    }
+}
+// Pearson correlation of sparse rows with dense reference profiles. keep maps a column to its
+// place in the profile or -1. profile is stored gene by gene (p by t), already centred and scaled to unit length.
+pub fn profile_match(lo: i64, hi: i64, ip: *const i64, ix: *const i32, x: *const f32, keep: *const i32, p: i64,
+                     t: i64, profile: *const f32, out: *mut f32) {
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut c: i64 = 0;
+        while c < t { wf(out, i*t+c, 0.0); c = c + 1; }
+        let mut s: f64 = 0.0;
+        let mut ss: f64 = 0.0;
+        let mut e: i64 = rl(ip, i);
+        let end: i64 = rl(ip, i+1);
+        while e < end {
+            let j: i64 = ri(keep, ri(ix, e) as i64) as i64;
+            if j >= 0 {
+                let v: f32 = rf(x, e);
+                s = s + (v as f64);
+                ss = ss + (v as f64)*(v as f64);
+                c = 0;
+                while c < t { wf(out, i*t+c, mf(out, i*t+c) + v*rf(profile, j*t+c)); c = c + 1; }
+            }
+            e = e + 1;
+        }
+        let sd: f64 = ss - s*s/(p as f64);
+        if sd > 0.0 {
+            let w: f32 = (1.0/sqrt(sd)) as f32;
+            c = 0;
+            while c < t { wf(out, i*t+c, mf(out, i*t+c)*w); c = c + 1; }
+        }
+        i = i + 1;
+    }
+}
+
+// ---------------------------------------------------------------- graph attention
+//
+// The encoder of Novae (Blampey et al., Nature Methods 2025): ten GATv2 layers over the two-hop
+// neighbourhood of each cell, then attention pooling. Channels are stored before heads, so the
+// inner loops run over the heads. All weights live in one column p, in this order:
+//   layer 1:  edge[128] att[128] bias[128]
+//   layers 2 to 9: left[128x128] lbias[128] right[128x128] rbias[128] edge[128] att[128] bias[128]
+//   layer 10: left[128x1024] lbias[1024] right[128x1024] rbias[1024] edge[1024] att[1024] bias[64]
+//   pooling:  gate[64] gbias[1] value[64x64] vbias[64]
+// Matrices are stored input by output. xl and xr hold the first linear maps of every cell (n by 128).
+
+fn fexp(x: f64) -> f64 {
+    if x < 0.0 - 80.0 { return 0.0; }
+    let y: f64 = mind(x, 80.0);
+    let mut k: i64 = (y * 1.4426950408889634 + 0.5) as i64;
+    if y < 0.0 { k = (y * 1.4426950408889634 - 0.5) as i64; }
+    let r: f64 = y - (k as f64) * 0.6931471805599453;
+    let mut s: f64 = 1.0 + r*(1.0 + r*(0.5 + r*(0.16666666666666666 + r*(0.041666666666666664 + r*(0.008333333333333333 + r*(0.001388888888888889 + r*0.0001984126984126984))))));
+    if k < 0 {
+        k = 0 - k;
+        while k >= 8 { s = s * 0.00390625; k = k - 8; }
+        while k > 0 { s = s * 0.5; k = k - 1; }
+    } else {
+        while k >= 8 { s = s * 256.0; k = k - 8; }
+        while k > 0 { s = s * 2.0; k = k - 1; }
+    }
+    s
+}
+// y[r, 0..b] = bias + x[r, 0..a] * W for m rows.
+fn linear_map(m: i64, a: i64, b: i64, x: *mut f32, w: *const f32, at: i64, y: *mut f32) {
+    let mut r: i64 = 0;
+    while r < m {
+        let o: i64 = r*b;
+        let mut h: i64 = 0;
+        while h < b { wf(y, o+h, rf(w, at + a*b + h)); h = h + 1; }
+        let mut k: i64 = 0;
+        while k + 4 <= a {
+            let v0: f32 = mf(x, r*a + k);
+            let v1: f32 = mf(x, r*a + k + 1);
+            let v2: f32 = mf(x, r*a + k + 2);
+            let v3: f32 = mf(x, r*a + k + 3);
+            let c: i64 = at + k*b;
+            h = 0;
+            while h < b {
+                wf(y, o+h, mf(y, o+h) + v0*rf(w, c+h) + v1*rf(w, c+b+h) + v2*rf(w, c+b+b+h) + v3*rf(w, c+b+b+b+h));
+                h = h + 1;
+            }
+            k = k + 4;
+        }
+        r = r + 1;
+    }
+}
+// One GATv2 layer over a small graph with c channels and 16 heads. l and r are the two linear maps (m by 16c).
+// q holds the edge, attention and bias weights. Entry e of row i is an edge from sj[e] to i with length sd[e].
+fn attend(m: i64, c: i64, sp: *const i64, sj: *const i32, sd: *const f32, l: *mut f32, r: *mut f32,
+          w: *const f32, q: i64, t: *mut f32, a: *mut f32, y: *mut f32, last: bool) {
+    let d: i64 = 16*c;
+    let mut i: i64 = 0;
+    while i < m {
+        let b: i64 = rl(sp, i);
+        let end: i64 = rl(sp, i+1);
+        let mut e: i64 = b;
+        while e < end {
+            let j: i64 = (ri(sj, e) as i64)*d;
+            let o: i64 = (e - b)*16;
+            let v: f32 = rf(sd, e);
+            let mut h: i64 = 0;
+            while h < 16 { wf(a, o+h, 0.0); h = h + 1; }
+            let mut k: i64 = 0;
+            while k < c {
+                h = 0;
+                while h < 16 {
+                    let g: i64 = k*16 + h;
+                    let z: f32 = mf(l, j+g) + mf(r, i*d+g) + v*rf(w, q+g);
+                    let mut u: f32 = z*0.2;
+                    if z > 0.0 { u = z; }
+                    wf(a, o+h, mf(a, o+h) + u*rf(w, q+d+g));
+                    h = h + 1;
+                }
+                k = k + 1;
+            }
+            e = e + 1;
+        }
+        // Softmax over the incoming edges, head by head.
+        let count: i64 = end - b;
+        let mut h: i64 = 0;
+        while h < 16 {
+            let mut top: f32 = mf(a, h);
+            e = 1;
+            while e < count { if mf(a, e*16+h) > top { top = mf(a, e*16+h); } e = e + 1; }
+            let mut total: f64 = 0.0;
+            e = 0;
+            while e < count {
+                let v: f64 = fexp((mf(a, e*16+h) - top) as f64);
+                total = total + v;
+                wf(a, e*16+h, v as f32);
+                e = e + 1;
+            }
+            let f: f32 = (1.0/total) as f32;
+            e = 0;
+            while e < count { wf(a, e*16+h, mf(a, e*16+h)*f); e = e + 1; }
+            h = h + 1;
+        }
+        let mut g: i64 = 0;
+        while g < d { wf(t, g, 0.0); g = g + 1; }
+        e = 0;
+        while e < count {
+            let j: i64 = (ri(sj, b+e) as i64)*d;
+            let mut k: i64 = 0;
+            while k < c {
+                h = 0;
+                while h < 16 { wf(t, k*16+h, mf(t, k*16+h) + mf(l, j+k*16+h)*mf(a, e*16+h)); h = h + 1; }
+                k = k + 1;
+            }
+            e = e + 1;
+        }
+        if last {
+            let mut k: i64 = 0;
+            while k < c {
+                let mut s: f32 = 0.0;
+                h = 0;
+                while h < 16 { s = s + mf(t, k*16+h); h = h + 1; }
+                wf(y, i*c+k, s*0.0625 + rf(w, q+d+d+k));
+                k = k + 1;
+            }
+        } else {
+            g = 0;
+            while g < d {
+                let v: f32 = mf(t, g) + rf(w, q+d+d+g);
+                if v > 0.0 { wf(y, i*d+g, v); } else { wf(y, i*d+g, (fexp(v as f64) - 1.0) as f32); }
+                g = g + 1;
+            }
+        }
+        i = i + 1;
+    }
+}
+// Embeddings of the neighbourhoods of cells lo..hi, 64 numbers each. ip, ix and dist describe a symmetric
+// graph with lengths already divided by 20 micrometres. cap bounds the cells of one neighbourhood and room the
+// edges. place is -1 for every cell. Returns the first cell that exceeds a bound, or -1.
+// Scratch: node[cap] sp[cap+1] sj[room] sd[room] l, r, y[cap*1024] t[1024] a[room*16].
+pub fn graph_encoder(lo: i64, hi: i64, ip: *const i64, ix: *const i32, dist: *const f32, xl: *const f32, xr: *const f32,
+                     p: *const f32, cap: i64, room: i64, place: *mut i32, node: *mut i32, sp: *mut i64, sj: *mut i32,
+                     sd: *mut f32, l: *mut f32, r: *mut f32, y: *mut f32, t: *mut f32, a: *mut f32, out: *mut f32) -> i64 {
+    let mut bad: i64 = 0 - 1;
+    let mut i: i64 = lo;
+    while i < hi {
+        // The cell, its neighbours and theirs.
+        let mut m: i64 = 1;
+        let mut full: bool = false;
+        wi(node, 0, i as i32);
+        wi(place, i, 0);
+        let mut hop: i64 = 0;
+        let mut from: i64 = 0;
+        while hop < 2 {
+            let upto: i64 = m;
+            while from < upto {
+                let v: i64 = mi(node, from) as i64;
+                let mut e: i64 = rl(ip, v);
+                while e < rl(ip, v+1) {
+                    let j: i64 = ri(ix, e) as i64;
+                    if mi(place, j) < 0 {
+                        if m < cap { wi(place, j, m as i32); wi(node, m, j as i32); m = m + 1; } else { full = true; }
+                    }
+                    e = e + 1;
+                }
+                from = from + 1;
+            }
+            hop = hop + 1;
+        }
+        // Edges inside that set, and a loop on each cell with the mean length of its edges.
+        let mut k: i64 = 0;
+        let mut u: i64 = 0;
+        wl(sp, 0, 0);
+        while u < m && !full {
+            let v: i64 = mi(node, u) as i64;
+            let first: i64 = k;
+            let mut s: f64 = 0.0;
+            let mut e: i64 = rl(ip, v);
+            if k + rl(ip, v+1) - e + 1 > room { full = true; }
+            while e < rl(ip, v+1) && !full {
+                let j: i32 = mi(place, ri(ix, e) as i64);
+                if j >= 0 { wi(sj, k, j); wf(sd, k, rf(dist, e)); s = s + (rf(dist, e) as f64); k = k + 1; }
+                e = e + 1;
+            }
+            if !full {
+                wi(sj, k, u as i32);
+                if k > first { wf(sd, k, (s/((k - first) as f64)) as f32); } else { wf(sd, k, 0.0); }
+                k = k + 1;
+                u = u + 1;
+                wl(sp, u, k);
+            }
+        }
+        if full {
+            if bad < 0 { bad = i; }
+            u = 0;
+            while u < 64 { wf(out, i*64+u, 0.0); u = u + 1; }
+        } else {
+            u = 0;
+            while u < m {
+                let v: i64 = (mi(node, u) as i64)*128;
+                let mut g: i64 = 0;
+                while g < 128 { wf(l, u*128+g, rf(xl, v+g)); wf(r, u*128+g, rf(xr, v+g)); g = g + 1; }
+                u = u + 1;
+            }
+            attend(m, 8, sp as *const i64, sj as *const i32, sd as *const f32, l, r, p, 0, t, a, y, false);
+            let mut at: i64 = 384;
+            let mut layer: i64 = 0;
+            while layer < 8 {
+                linear_map(m, 128, 128, y, p, at, l);
+                linear_map(m, 128, 128, y, p, at + 16512, r);
+                attend(m, 8, sp as *const i64, sj as *const i32, sd as *const f32, l, r, p, at + 33024, t, a, y, false);
+                at = at + 33408;
+                layer = layer + 1;
+            }
+            linear_map(m, 128, 1024, y, p, at, l);
+            linear_map(m, 128, 1024, y, p, at + 132096, r);
+            attend(m, 64, sp as *const i64, sj as *const i32, sd as *const f32, l, r, p, at + 264192, t, a, y, true);
+            at = at + 266304;
+            // Attention pooling over the cells of the neighbourhood.
+            let mut top: f64 = 0.0 - 1.0e300;
+            u = 0;
+            while u < m {
+                let mut s: f64 = rf(p, at+64) as f64;
+                let mut g: i64 = 0;
+                while g < 64 { s = s + (mf(y, u*64+g) as f64)*(rf(p, at+g) as f64); g = g + 1; }
+                wf(t, u, s as f32);
+                if s > top { top = s; }
+                u = u + 1;
+            }
+            let mut total: f64 = 0.0;
+            u = 0;
+            while u < m { let v: f64 = fexp((mf(t, u) as f64) - top); wf(t, u, v as f32); total = total + v; u = u + 1; }
+            linear_map(m, 64, 64, y, p, at + 65, l);
+            u = 0;
+            while u < 64 { wf(out, i*64+u, 0.0); u = u + 1; }
+            u = 0;
+            while u < m {
+                let f: f32 = ((mf(t, u) as f64)/total) as f32;
+                let mut g: i64 = 0;
+                while g < 64 { wf(out, i*64+g, mf(out, i*64+g) + f*mf(l, u*64+g)); g = g + 1; }
+                u = u + 1;
+            }
+        }
+        u = 0;
+        while u < m { wi(place, mi(node, u) as i64, 0 - 1); u = u + 1; }
+        i = i + 1;
+    }
+    bad
+}
+// out[i, 0..d] += sum over genes of a scaled value times the weights of the gene, for the cells of block lo..hi.
+// Gene by gene storage: gp, cell, value. gain is the factor of each gene and w its d weights.
+pub fn project_genes(lo: i64, hi: i64, genes: i64, gp: *const i64, cell: *const i32, value: *const f32,
+                     gain: *const f32, d: i64, w: *const f32, out: *mut f32) {
+    let mut g: i64 = 0;
+    while g < genes {
+        let mut e: i64 = rl(gp, g);
+        let end: i64 = rl(gp, g+1);
+        let f: f32 = rf(gain, g);
+        while e < end {
+            let i: i64 = ri(cell, e) as i64;
+            if i >= lo && i < hi {
+                let v: f32 = f*rf(value, e);
+                let mut k: i64 = 0;
+                while k < d { wf(out, i*d+k, mf(out, i*d+k) + v*rf(w, g*d+k)); k = k + 1; }
+            }
+            e = e + 1;
+        }
+        g = g + 1;
+    }
+}
+fn main() {}

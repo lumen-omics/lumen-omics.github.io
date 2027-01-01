@@ -1,0 +1,164 @@
+{
+ "first-look": {
+  "cells": "12 clusters from 2,000 genes and 30 components."
+ },
+ "quality": {
+  "qc": "53 of 4,035 fall below the limits. They are shown on the tissue."
+ },
+ "clusters": {
+  "cells": "12 clusters from 2,000 genes and 30 components.",
+  "markers": "31 top markers drawn in “Genes by group”.",
+  "sub": "Cluster 1 has 3 parts."
+ },
+ "name-cells": {
+  "annotate": "10x cluster named with 47 marker genes. 3 fit no list clearly and stay “Not assigned”. Check the scores, then correct names with “Edit” in “Cell groups”."
+ },
+ "name-domains": {
+  "name": "7 of 7 domains named from 66 marker genes and cell type. Read the evidence in “Domain names”, then correct names with “Edit” in “Cell groups”."
+ },
+ "spatial-genes": {
+  "graph": "23,498 links, mean length 100 µm, 3 spots without neighbors.",
+  "svg": "Strongest pattern: IGKC (I = 0.73).",
+  "hot": "583 spots in hot spots of CXCL13 (q < 0.05)."
+ },
+ "neighbors": {
+  "graph": "31,322 links, mean length 12.6 µm.",
+  "near": "Red: together more than chance. Blue: apart.",
+  "pairs": "Up to 146 µm, corrected for the edges.",
+  "niche": "6 niches from the 30 nearest cells, by Cell type."
+ },
+ "domains": {
+  "graph": "57,852 links, mean length 233 .",
+  "domains": "7 domains.",
+  "agree": "Adjusted Rand index 0.246, normalized mutual information 0.413 (1 is full agreement)."
+ },
+ "activity": {
+  "cells": "12 clusters from 2,000 genes and 30 components.",
+  "graph": "23,498 links, mean length 100 µm, 3 spots without neighbors.",
+  "activity": "486 of 1185 factors scored from 3,587 genes. Color the cells by any of the 35 shown."
+ },
+ "signals": {
+  "cells": "12 clusters from 2,000 genes and 30 components.",
+  "graph": "23,498 links, mean length 100 µm, 3 spots without neighbors.",
+  "signal": "391 pairs tested of 433 in this dataset (each gene in at least 10% of its group), 162 results with q < 0.05."
+ },
+ "three-d": {
+  "surface": "Surface of Ependymal: 23,848 triangles."
+ },
+ "two-groups": {
+  "between": "274 genes differ (q < 0.05, at least 1.4-fold).",
+  "sets": "6 of 29 sets with q < 0.05. This panel covers only part of each set."
+ },
+ "samples": {
+  "map": "12 samples.",
+  "bulk": "36 of 374 genes with q < 0.05, from 9 samples.",
+  "inter": "The change differs for 29 of 374 genes (q < 0.05), from 9 samples."
+ },
+ "visium-hd": {},
+ "other-packages": {
+  "agree": "Adjusted Rand index 0.388, normalized mutual information 0.526 (1 is full agreement)."
+ },
+ "views": {
+  "cells": "12 clusters from 2,000 genes and 30 components.",
+  "markers": "31 top markers drawn in “Genes by group”."
+ },
+ "f-qc": {
+  "qc": "53 of 4,035 fall below the limits. They are shown on the tissue."
+ },
+ "f-near": {
+  "graph": "31,322 links, mean length 12.6 µm.",
+  "near": "Red: together more than chance. Blue: apart."
+ },
+ "f-cells": {
+  "cells": "12 clusters from 2,000 genes and 30 components."
+ },
+ "f-sub": {
+  "cells": "12 clusters from 2,000 genes and 30 components.",
+  "sub": "Cluster 1 has 3 parts."
+ },
+ "f-agree": {
+  "agree": "Adjusted Rand index 0.420, normalized mutual information 0.571 (1 is full agreement)."
+ },
+ "f-markers": {
+  "cells": "12 clusters from 2,000 genes and 30 components.",
+  "markers": "31 top markers drawn in “Genes by group”."
+ },
+ "f-annotate": {
+  "annotate": "10x cluster named with 47 marker genes. 3 fit no list clearly and stay “Not assigned”. Check the scores, then correct names with “Edit” in “Cell groups”."
+ },
+ "f-name": {
+  "name": "7 of 7 domains named from 66 marker genes and cell type. Read the evidence in “Domain names”, then correct names with “Edit” in “Cell groups”."
+ },
+ "f-refer": {
+  "refer": "500 shared genes, 34 reference types. Source: Zhang et al. 2023, Nature (Zhuang-ABCA-1), Allen Brain Cell Atlas. “Match to reference” shows how well each cell fits."
+ },
+ "f-typist": {},
+ "f-results": {},
+ "f-graph": {
+  "graph": "31,322 links, mean length 12.6 µm."
+ },
+ "f-svg": {
+  "graph": "23,498 links, mean length 100 µm, 3 spots without neighbors.",
+  "svg": "Strongest pattern: IGKC (I = 0.73)."
+ },
+ "f-hot": {
+  "graph": "23,498 links, mean length 100 µm, 3 spots without neighbors.",
+  "hot": "583 spots in hot spots of CXCL13 (q < 0.05)."
+ },
+ "f-bulk": {
+  "bulk": "0 of 346 genes with q < 0.05, from 6 samples."
+ },
+ "f-shares": {
+  "shares": "0 of 30 groups change (q < 0.05)."
+ },
+ "f-map": {
+  "map": "6 samples."
+ },
+ "f-field": {
+  "field": "Gradient of CCL19 drawn on the tissue. Turn it off in the display settings."
+ },
+ "f-activity": {
+  "cells": "12 clusters from 2,000 genes and 30 components.",
+  "activity": "14 of 14 pathways scored from 3,587 genes. Color the cells by any of the 14 shown."
+ },
+ "f-distance": {
+  "distance": "Negative inside basal CK tumor cell, positive outside."
+ },
+ "f-surface": {
+  "surface": "Surface of Ependymal: 23,848 triangles."
+ },
+ "f-niche": {
+  "niche": "6 niches from the 30 nearest cells, by Cell type."
+ },
+ "f-domains": {
+  "graph": "57,852 links, mean length 233 .",
+  "domains": "7 domains."
+ },
+ "f-between": {
+  "between": "274 genes differ (q < 0.05, at least 1.4-fold)."
+ },
+ "f-inter": {
+  "inter": "The change differs for 29 of 374 genes (q < 0.05), from 9 samples."
+ },
+ "f-pairs": {
+  "pairs": "Up to 146 µm, corrected for the edges."
+ },
+ "f-novae": {
+  "graph": "23,498 links, mean length 100 µm, 3 spots without neighbors.",
+  "novae": "7 domains. The model knows 3,320 of 3,587 genes."
+ },
+ "f-signal": {
+  "cells": "12 clusters from 2,000 genes and 30 components.",
+  "graph": "23,498 links, mean length 100 µm, 3 spots without neighbors.",
+  "signal": "391 pairs tested of 433 in this dataset (each gene in at least 10% of its group), 162 results with q < 0.05."
+ },
+ "f-coex": {
+  "graph": "23,498 links, mean length 100 µm, 3 spots without neighbors.",
+  "svg": "Strongest pattern: IGKC (I = 0.73).",
+  "coex": "20 genes compared."
+ },
+ "f-sets": {
+  "between": "274 genes differ (q < 0.05, at least 1.4-fold).",
+  "sets": "6 of 29 sets with q < 0.05. This panel covers only part of each set."
+ }
+}

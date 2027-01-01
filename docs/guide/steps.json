@@ -1,0 +1,900 @@
+[
+ {
+  "id": "qc",
+  "title": "Quality control",
+  "text": "Flag cells with unusually few counts or genes.",
+  "section": "Cells",
+  "params": [
+   {
+    "key": "mads",
+    "label": "Cut-off (median absolute deviations)",
+    "value": 5,
+    "options": null,
+    "file": false,
+    "lo": 2,
+    "hi": 10
+   },
+   {
+    "key": "maxMito",
+    "label": "Mitochondrial limit, % (100: off)",
+    "value": 100,
+    "options": null,
+    "file": false,
+    "lo": 1,
+    "hi": 100
+   }
+  ]
+ },
+ {
+  "id": "cells",
+  "title": "Clusters and layout",
+  "text": "Principal components, neighbor graph, Leiden clusters and UMAP.",
+  "section": "Cells",
+  "params": [
+   {
+    "key": "resolution",
+    "label": "Cluster resolution",
+    "value": 1,
+    "options": null,
+    "file": false,
+    "lo": 0.1,
+    "hi": 3
+   },
+   {
+    "key": "components",
+    "label": "Principal components",
+    "value": 30,
+    "options": null,
+    "file": false,
+    "lo": 5,
+    "hi": 50
+   },
+   {
+    "key": "k",
+    "label": "Neighbors",
+    "value": 15,
+    "options": null,
+    "file": false,
+    "lo": 5,
+    "hi": 50
+   },
+   {
+    "key": "dims",
+    "label": "Layout",
+    "value": "2D",
+    "options": [
+     "2D",
+     "3D"
+    ],
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "batch",
+    "label": "Align samples (Harmony)",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "markers",
+  "title": "Marker genes",
+  "text": "Genes that set each group apart (Wilcoxon test).",
+  "section": "Names",
+  "params": []
+ },
+ {
+  "id": "sub",
+  "title": "Split a group",
+  "text": "Find clusters inside the highlighted group.",
+  "section": "Cells",
+  "params": [
+   {
+    "key": "resolution",
+    "label": "Cluster resolution",
+    "value": 0.5,
+    "options": null,
+    "file": false,
+    "lo": 0.1,
+    "hi": 3
+   }
+  ]
+ },
+ {
+  "id": "agree",
+  "title": "Compare two groupings",
+  "text": "How far two clusterings or labels agree.",
+  "section": "Cells",
+  "params": [
+   {
+    "key": "a",
+    "label": "First",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "b",
+    "label": "Second",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "annotate",
+  "title": "Name cells by markers",
+  "text": "Score lists of marker genes in each group and name the group after the best one.",
+  "section": "Names",
+  "params": [
+   {
+    "key": "list",
+    "label": "Marker lists",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "text",
+    "label": "One line per cell type. You can edit them.",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "name",
+  "title": "Name domains",
+  "text": "Suggest a name for each tissue domain from region markers and the cell types inside it. For your own labeled sample as reference, use “Name cells from a reference” with “For each group”.",
+  "section": "Names",
+  "params": [
+   {
+    "key": "of",
+    "label": "Domains",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "cells",
+    "label": "Cell types",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "list",
+    "label": "Regions",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "text",
+    "label": "Region: genes | words in cell type names",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "refer",
+  "title": "Name cells from a reference",
+  "text": "Match each cell to the average profile of known cell types.",
+  "section": "Names",
+  "params": [
+   {
+    "key": "source",
+    "label": "Reference",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "by",
+    "label": "Decide",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "file",
+    "label": "Labeled .h5ad or .lum file",
+    "value": null,
+    "options": null,
+    "file": true,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "graph",
+  "title": "Spatial graph",
+  "text": "Which cells are neighbors in the tissue.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "method",
+    "label": "Method",
+    "value": "Nearest neighbors",
+    "options": [
+     "Nearest neighbors",
+     "Radius",
+     "Visium grid"
+    ],
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "k",
+    "label": "Neighbors",
+    "value": 6,
+    "options": null,
+    "file": false,
+    "lo": 2,
+    "hi": 30
+   },
+   {
+    "key": "radius",
+    "label": "Radius",
+    "value": 30,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "svg",
+  "title": "Spatial genes",
+  "text": "Moran’s I and Geary’s C for every gene.",
+  "section": "Tissue",
+  "params": []
+ },
+ {
+  "id": "hot",
+  "title": "Hot spots",
+  "text": "Where the chosen gene is high or low (Getis-Ord Gi*).",
+  "section": "Tissue",
+  "params": []
+ },
+ {
+  "id": "field",
+  "title": "Gene gradient",
+  "text": "Arrows that point to where the chosen gene rises.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "window",
+    "label": "Cells per estimate",
+    "value": 30,
+    "options": null,
+    "file": false,
+    "lo": 6,
+    "hi": 200
+   }
+  ]
+ },
+ {
+  "id": "near",
+  "title": "Neighborhoods",
+  "text": "Which groups touch more or less than chance.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "permutations",
+    "label": "Permutations",
+    "value": 500,
+    "options": null,
+    "file": false,
+    "lo": 100,
+    "hi": 5000
+   }
+  ]
+ },
+ {
+  "id": "niche",
+  "title": "Niches",
+  "text": "Tissue zones with a similar mix of cells.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "k",
+    "label": "Niches",
+    "value": 6,
+    "options": null,
+    "file": false,
+    "lo": 2,
+    "hi": 20
+   },
+   {
+    "key": "window",
+    "label": "Nearest cells",
+    "value": 30,
+    "options": null,
+    "file": false,
+    "lo": 5,
+    "hi": 200
+   },
+   {
+    "key": "by",
+    "label": "Describe them by",
+    "value": "Cell groups",
+    "options": [
+     "Cell groups",
+     "Gene expression"
+    ],
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "novae",
+  "title": "Domains from a foundation model",
+  "text": "Novae, trained on many tissues, describes the surroundings of each cell. It runs on your device.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "kind",
+    "label": "Model",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "count",
+    "label": "Number of domains",
+    "value": 7,
+    "options": null,
+    "file": false,
+    "lo": 2,
+    "hi": 40
+   },
+   {
+    "key": "how",
+    "label": "Divide by",
+    "value": "Clusters in these data",
+    "options": [
+     "Clusters in these data",
+     "The model’s own types"
+    ],
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "copy",
+    "label": "Copy",
+    "value": "From huggingface.co",
+    "options": [
+     "From huggingface.co"
+    ],
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "scale",
+    "label": "Micrometers per unit",
+    "value": 1,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "domains",
+  "title": "Spatial domains",
+  "text": "Clusters that use the expression of a cell and of its neighbors.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "weight",
+    "label": "Weight of the neighbors",
+    "value": 0.8,
+    "options": null,
+    "file": false,
+    "lo": 0,
+    "hi": 1
+   },
+   {
+    "key": "resolution",
+    "label": "Resolution",
+    "value": 0.6,
+    "options": null,
+    "file": false,
+    "lo": 0.1,
+    "hi": 3
+   },
+   {
+    "key": "k",
+    "label": "Number of domains (0: automatic)",
+    "value": 0,
+    "options": null,
+    "file": false,
+    "lo": 0,
+    "hi": 40
+   }
+  ]
+ },
+ {
+  "id": "pairs",
+  "title": "Pair correlation",
+  "text": "Attraction and avoidance by distance.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "radius",
+    "label": "Largest distance (empty: automatic)",
+    "value": "",
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "activity",
+  "title": "Pathway and factor activity",
+  "text": "Scores each cell from the genes that a pathway or transcription factor controls (decoupler with PROGENy or CollecTRI).",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "kind",
+    "label": "Score",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "organism",
+    "label": "Species",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "always",
+    "label": "Always show (optional)",
+    "value": "",
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "signal",
+  "title": "Cell signaling",
+  "text": "Ligand and receptor pairs between neighbors.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "list",
+    "label": "Pairs",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "permutations",
+    "label": "Permutations",
+    "value": 1000,
+    "options": null,
+    "file": false,
+    "lo": 100,
+    "hi": 10000
+   }
+  ]
+ },
+ {
+  "id": "distance",
+  "title": "Distance to a group",
+  "text": "How far each cell is from the highlighted group.",
+  "section": "Tissue",
+  "params": []
+ },
+ {
+  "id": "surface",
+  "title": "3D surface",
+  "text": "A surface around the dense parts of the highlighted group.",
+  "section": "Tissue",
+  "params": []
+ },
+ {
+  "id": "coex",
+  "title": "Co-expression in space",
+  "text": "Lee’s L between the top genes of the current list.",
+  "section": "Tissue",
+  "params": [
+   {
+    "key": "top",
+    "label": "Genes",
+    "value": 20,
+    "options": null,
+    "file": false,
+    "lo": 4,
+    "hi": 60
+   }
+  ]
+ },
+ {
+  "id": "typist",
+  "title": "Name cells with CellTypist",
+  "text": "Apply a CellTypist model to every cell. In Python, lm.typist.pack(\"model.pkl\", \"model.json\") makes the file.",
+  "section": "Names",
+  "params": [
+   {
+    "key": "file",
+    "label": "Model file (.json)",
+    "value": null,
+    "options": null,
+    "file": true,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "by",
+    "label": "Decide",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "least",
+    "label": "Lowest probability",
+    "value": 0.5,
+    "options": null,
+    "file": false,
+    "lo": 0,
+    "hi": 1
+   }
+  ]
+ },
+ {
+  "id": "results",
+  "title": "Add results from other packages",
+  "text": "Show what BANKSY, CellCharter, SpaGCN, GraphST, cell2location, scANVI, CellTypist or any other package found, on the same cells. Use an .h5ad file, or a table with the cell names in the first column.",
+  "section": "Names",
+  "params": [
+   {
+    "key": "file",
+    "label": "Result file",
+    "value": null,
+    "options": null,
+    "file": true,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "between",
+  "title": "Group against group",
+  "text": "Genes that differ between two groups of cells.",
+  "section": "Differences",
+  "params": [
+   {
+    "key": "a",
+    "label": "Group",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "b",
+    "label": "against",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "bulk",
+  "title": "Expression between conditions",
+  "text": "Counts summed per sample, so that samples and not cells are the replicates.",
+  "section": "Differences",
+  "params": [
+   {
+    "key": "sample",
+    "label": "Samples",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "condition",
+    "label": "Condition",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "a",
+    "label": "Compare",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "b",
+    "label": "with",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "block",
+    "label": "Take into account",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "within",
+    "label": "Cells",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "inter",
+  "title": "Change in two places",
+  "text": "Does the change between conditions differ between two regions or cell groups of the same samples?",
+  "section": "Differences",
+  "params": [
+   {
+    "key": "sample",
+    "label": "Samples",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "condition",
+    "label": "Condition",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "a",
+    "label": "Compare",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "b",
+    "label": "with",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "part",
+    "label": "Places or groups",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "p",
+    "label": "First",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "r",
+    "label": "Second",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "of",
+    "label": "Cells",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "label",
+    "label": "Only",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "shares",
+  "title": "Cell groups between conditions",
+  "text": "Which cell groups become more or less common.",
+  "section": "Differences",
+  "params": [
+   {
+    "key": "sample",
+    "label": "Samples",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "condition",
+    "label": "Condition",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "a",
+    "label": "Compare",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "b",
+    "label": "with",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "block",
+    "label": "Take into account",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "map",
+  "title": "Map of samples",
+  "text": "Which samples resemble each other.",
+  "section": "Differences",
+  "params": [
+   {
+    "key": "sample",
+    "label": "Samples",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "condition",
+    "label": "Condition",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ },
+ {
+  "id": "sets",
+  "title": "Gene sets",
+  "text": "Pathways behind the last differential result.",
+  "section": "Differences",
+  "params": [
+   {
+    "key": "with",
+    "label": "Gene sets",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   },
+   {
+    "key": "text",
+    "label": "Own sets: one per line, “Name: GENE1, GENE2”, or GMT",
+    "value": null,
+    "options": null,
+    "file": false,
+    "lo": null,
+    "hi": null
+   }
+  ]
+ }
+]

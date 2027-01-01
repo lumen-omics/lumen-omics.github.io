@@ -1,0 +1,11 @@
+__pycache__/
+*.ll
+/examples/
+/engine/build/
+/site/
+/dist/
+*.egg-info/
+.pytest_cache/
+
+# The authors of Novae have not yet stated a license for the weights, so the small copy stays out.
+lumen/web/models/novae-*.bin

@@ -1,0 +1,128 @@
+// Buffers belong to the host. Each is a 4-byte aligned column of n elements.
+// g is a validated categorical index. The host checks bounds before each call.
+fn real(p: *const f32, i: i32) -> f32 {
+    @unsafe { return *((p as usize + (i as usize)*4) as *const f32); }
+}
+fn integer(p: *const i32, i: i32) -> i32 {
+    @unsafe { return *((p as usize + (i as usize)*4) as *const i32); }
+}
+fn put(p: *mut i32, i: i32, v: i32) {
+    @unsafe { *((p as usize + (i as usize)*4) as *mut i32) = v; }
+}
+fn add(p: *mut f32, i: i32, v: f32) {
+    @unsafe {
+        let q = (p as usize + (i as usize)*4) as *mut f32;
+        *q = *q + v;
+    }
+}
+// 0 = filtered out, 1 = background, 2 = included in the profile.
+pub fn classify(n: i32, g: *const i32, enabled: *const i32, selected: *const i32,
+                use_roi: i32, state: *mut i32, counts: *mut i32) -> i32 {
+    let mut i: i32 = 0;
+    let mut total: i32 = 0;
+    while i < n {
+        let k = integer(g,i);
+        let mut flag: i32 = 0;
+        if integer(enabled,k) != 0 {
+            flag = 1;
+            if use_roi == 0 || integer(selected,i) != 0 {
+                flag = 2;
+                total = total + 1;
+                @unsafe {
+                    let p = (counts as usize + (k as usize)*4) as *mut i32;
+                    *p = *p + 1;
+                }
+            }
+        }
+        put(state,i,flag);
+        i = i + 1;
+    }
+    total
+}
+// Collapse screen bins. Keep a foreground representative when possible.
+// Count and both sums include every visible point, even when marks overlap.
+pub fn project(n: i32, x: *const f32, y: *const f32, a: *const f32, b: *const f32,
+               state: *const i32, left: f32, top: f32, scale: f32, w: i32, h: i32,
+               hits: *mut i32, idx: *mut i32, sa: *mut f32, sb: *mut f32) -> i32 {
+    let mut i: i32 = 0;
+    let mut total: i32 = 0;
+    while i < n {
+        let flag = integer(state,i);
+        if flag > 0 {
+            let px = (real(x,i) - left)*scale;
+            let py = (real(y,i) - top)*scale;
+            if px >= 0.0 && py >= 0.0 && px < (w as f32) && py < (h as f32) {
+                let k = (py as i32)*w + (px as i32);
+                @unsafe {
+                    let p = (hits as usize + (k as usize)*4) as *mut i32;
+                    let q = (idx as usize + (k as usize)*4) as *mut i32;
+                    if *p == 0 || flag == 2 { *q = i; }
+                    *p = *p + 1;
+                }
+                add(sa,k,real(a,i));
+                add(sb,k,real(b,i));
+                total = total + 1;
+            }
+        }
+        i = i + 1;
+    }
+    total
+}
+// Even-odd polygon selection, bounded before the edge walk.
+pub fn polygon(n: i32, x: *const f32, y: *const f32, m: i32, vx: *const f32,
+               vy: *const f32, selected: *mut i32) -> i32 {
+    let mut xmin = real(vx,0);
+    let mut xmax = xmin;
+    let mut ymin = real(vy,0);
+    let mut ymax = ymin;
+    let mut j: i32 = 1;
+    while j < m {
+        let u = real(vx,j);
+        let v = real(vy,j);
+        if u < xmin { xmin = u; }
+        if u > xmax { xmax = u; }
+        if v < ymin { ymin = v; }
+        if v > ymax { ymax = v; }
+        j = j + 1;
+    }
+    let mut i: i32 = 0;
+    let mut total: i32 = 0;
+    while i < n {
+        let px = real(x,i);
+        let py = real(y,i);
+        let mut flag: i32 = 0;
+        if px >= xmin && px <= xmax && py >= ymin && py <= ymax {
+            let mut k: i32 = m-1;
+            j = 0;
+            while j < m {
+                let u = real(vy,j);
+                let v = real(vy,k);
+                if (u > py) != (v > py) {
+                    let cut = real(vx,j) + (py-u)*(real(vx,k)-real(vx,j))/(v-u);
+                    if px < cut { flag = 1-flag; }
+                }
+                k = j;
+                j = j + 1;
+            }
+        }
+        put(selected,i,flag);
+        total = total + flag;
+        i = i + 1;
+    }
+    total
+}
+pub fn average(n: i32, a: *const f32, state: *const i32, level: i32) -> f64 {
+    let mut i: i32 = 0;
+    let mut total: f64 = 0.0;
+    let mut count: i32 = 0;
+    while i < n {
+        if integer(state,i) >= level {
+            total = total + (real(a,i) as f64);
+            count = count + 1;
+        }
+        i = i + 1;
+    }
+    if count == 0 { return 0.0; }
+    total / (count as f64)
+}
+fn main() {}
