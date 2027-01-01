@@ -67,6 +67,36 @@ def signatures(source):
     return found
 
 
+def plain_memory(ir):
+    """Write the one-line memory helpers as indexed loads and stores.
+
+    The compiler turns each address into an integer and back, and LLVM then uses no vector instructions.
+    An indexed access reads and writes the same bytes in the same order.
+    """
+    kinds = {"f": "float", "i": "i32", "u": "i32", "l": "i64", "d": "double", "b": "i8"}
+    done = 0
+    for name in "rf ri ru rl rd rb mf mi ml md mb wf wi wl wd wb".split():
+        t = kinds[name[1]]
+        at = f"  %p = getelementptr inbounds {t}, ptr %arg0, i64 %arg1\n"
+        if name[0] == "w":
+            new = f"define internal void @{name}(ptr %arg0, i64 %arg1, {t} %arg2) alwaysinline {{\n{at}  store {t} %arg2, ptr %p, align {ALIGN[t]}\n  ret void\n}}"
+        else:
+            new = f"define internal {t} @{name}(ptr %arg0, i64 %arg1) alwaysinline {{\n{at}  %v = load {t}, ptr %p, align {ALIGN[t]}\n  ret {t} %v\n}}"
+        ir, n = re.subn(rf"^define internal \w+ @{name}\(.*?^}}", lambda _: new, ir, flags=re.M | re.S)
+        done += n
+    for name, t in (("real", "float"), ("integer", "i32"), ("put", "i32")):  # those of spatial.blood, with a 32-bit index
+        at = f"  %i = sext i32 %arg1 to i64\n  %p = getelementptr inbounds {t}, ptr %arg0, i64 %i\n"
+        if name == "put":
+            new = f"define internal void @put(ptr %arg0, i32 %arg1, i32 %arg2) alwaysinline {{\n{at}  store i32 %arg2, ptr %p, align 4\n  ret void\n}}"
+        else:
+            new = f"define internal {t} @{name}(ptr %arg0, i32 %arg1) alwaysinline {{\n{at}  %v = load {t}, ptr %p, align 4\n  ret {t} %v\n}}"
+        ir, n = re.subn(rf"^define internal \w+ @{name}\(.*?^}}", lambda _: new, ir, flags=re.M | re.S)
+        done += n
+    if done != 19:
+        raise RuntimeError("The memory helpers of the engine have changed.")
+    return ir
+
+
 def clean_ir(text, public):
     """Keep the self-contained kernels and drop the host runtime and debug records."""
     functions = re.findall(r"^define [^\n]*?@def\d+_\w+\(.*?^}", text, re.M | re.S)
@@ -101,6 +131,7 @@ def clean_ir(text, public):
     )
     ir = ir.replace("call double @sqrt(", "call double @llvm.sqrt.f64(")
     ir = ir.replace("call void @blood_panic_div_zero(", "call void @lumen_trap(")
+    ir = plain_memory(ir)
     leftovers = set(re.findall(r"call [\w ]+ @([\w.]+)\(", ir)) - set(
         re.findall(r"^define [^@]*@(\w+)\(", ir, re.M)
     )

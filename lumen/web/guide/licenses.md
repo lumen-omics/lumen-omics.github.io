@@ -5,6 +5,7 @@ Lumen uses gene lists, models and example data made by others. Each keeps its ow
 | Part | Source and license |
 |---|---|
 | Novae | Blampey et al. 2025. The code is BSD-3. The authors state no license for the weights, so Lumen does not hold a copy and reads them from the authors’ page. |
+| Lunit ViT-S/16 for H&E images | Kang et al., CVPR 2023. Public license of Lunit, for non-commercial use only. Lumen does not hold a copy. The Python package reads it from huggingface.co when you call `lumen.images.pathology`. |
 | PROGENy | Schubert et al. 2018, Apache 2.0. |
 | CollecTRI | Müller-Dott et al. 2023, freely available. Each of its 12 sources keeps its own license. Lumen holds the part listed for commercial use. |
 | connectomeDB2020 | Hou et al. 2020, MIT. |

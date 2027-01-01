@@ -3,7 +3,7 @@
 Research use only. Not a medical device and not for clinical use.
 """
 
-__version__ = "2.0.0a1"
+__version__ = "2.0.0a2"
 
-from . import activity, expression, graph, kernels, models, packages, samples, simulate, spatial, studio, typist, volume  # noqa: F401
+from . import activity, expression, graph, images, kernels, models, packages, samples, simulate, spatial, studio, typist, volume  # noqa: F401
 from .record import r_script, script  # noqa: F401

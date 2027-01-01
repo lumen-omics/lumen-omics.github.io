@@ -105,3 +105,48 @@ def test_change_in_two_places():
     true = r.index.isin(a.var_names[up]); hit = r.q < 0.05
     assert hit[true].mean() > 0.8 and (hit & ~true).sum() <= 3
     assert np.allclose(r.log2_difference, r["log2 fold change in Type 2"] - r["log2 fold change in Type 1"])
+
+
+def test_vision_model_equals_its_formula(tmp_path):
+    """A small vision transformer with random weights, written out in NumPy."""
+    import json, struct
+    from scipy.special import erf
+    from lumen import images
+
+    r, d, p, g, depth = np.random.default_rng(2), 128, 4, 3, 2
+    shapes = {"cls_token": (1, 1, d), "pos_embed": (1, g * g + 1, d), "patch_embed.proj.weight": (d, 3, p, p), "patch_embed.proj.bias": (d,), "norm.weight": (d,), "norm.bias": (d,)}
+    for i in range(depth):
+        for k, (a, b) in {"attn.qkv": (d, 3 * d), "attn.proj": (d, d), "mlp.fc1": (d, 4 * d), "mlp.fc2": (4 * d, d)}.items():
+            shapes |= {f"blocks.{i}.{k}.weight": (b, a), f"blocks.{i}.{k}.bias": (b,)}
+        for k in ("norm1", "norm2"):
+            shapes |= {f"blocks.{i}.{k}.weight": (d,), f"blocks.{i}.{k}.bias": (d,)}
+    w = {k: (r.normal(size=s) * 0.1).astype("f4") for k, s in shapes.items()}
+    table, at = {}, 0
+    for k, v in w.items():
+        table[k] = dict(dtype="F32", shape=v.shape, data_offsets=[at, at + v.nbytes]); at += v.nbytes
+    head = json.dumps(table).encode()
+    file = tmp_path / "m.safetensors"
+    file.write_bytes(struct.pack("<Q", len(head)) + head + b"".join(v.tobytes() for v in w.values()))
+
+    tiles = r.integers(0, 256, (3, p * g, p * g, 3)).astype("u1")
+    x = ((tiles / 255 - images.MEAN) / images.SPREAD).reshape(3, g, p, g, p, 3).transpose(0, 1, 3, 5, 2, 4).reshape(3, g * g, -1)
+    line = lambda k, v: v @ w[f"{k}.weight"].reshape(len(w[f"{k}.bias"]), -1).T + w[f"{k}.bias"]
+    norm = lambda k, v: (v - v.mean(-1, keepdims=True)) / np.sqrt(v.var(-1, keepdims=True) + 1e-6) * w[f"{k}.weight"] + w[f"{k}.bias"]
+    h = np.concatenate([np.repeat(w["cls_token"], 3, 0), line("patch_embed.proj", x)], 1) + w["pos_embed"]
+    for i in range(depth):
+        q, k, v = line(f"blocks.{i}.attn.qkv", norm(f"blocks.{i}.norm1", h)).reshape(3, -1, 3, d // 64, 64).transpose(2, 0, 3, 1, 4)
+        s = q @ k.transpose(0, 1, 3, 2) / 8
+        s = np.exp(s - s.max(-1, keepdims=True))
+        h = h + line(f"blocks.{i}.attn.proj", (s / s.sum(-1, keepdims=True) @ v).transpose(0, 2, 1, 3).reshape(3, -1, d))
+        m = line(f"blocks.{i}.mlp.fc1", norm(f"blocks.{i}.norm2", h))
+        h = h + line(f"blocks.{i}.mlp.fc2", m * 0.5 * (1 + erf(m / 2**0.5)))
+    assert np.allclose(images.encode_tiles(tiles, images.vit_weights(str(file))), norm("norm", h)[:, 0], atol=2e-5)
+
+
+def test_tiles_keep_position_and_color():
+    from lumen import images
+    y, x = np.mgrid[:60, :80]
+    im = np.stack([x, y, np.full_like(x, 9)], -1).astype("u1")
+    t = images.cut_tiles(im, [[40, 30]], 20, 10)[0]
+    assert np.allclose(t[:, :, 0], 30.5 + 2 * np.arange(10) + 0.0, atol=1e-3) and np.allclose(t[0, 0], [30.5, 20.5, 9])
+    assert (images.cut_tiles(im, [[500, 500]], 20, 10) == 255).all()

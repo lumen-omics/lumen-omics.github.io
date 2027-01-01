@@ -2817,4 +2817,193 @@ pub fn project_genes(lo: i64, hi: i64, genes: i64, gp: *const i64, cell: *const 
         g = g + 1;
     }
 }
+//
+// A vision transformer (ViT, pre-norm, learned positions), for pathology models such as the ViT-S/16 of
+// Kang et al., CVPR 2023. Images come as patches, f values each, color by color. Weights in one column p:
+//   patch map[f x d] bias[d], class token[d], positions[s x d],
+//   per layer: norm[2d] qkv[d x 3d] bias[3d] out[d x d] bias[d] norm[2d] up[d x 4d] bias[4d] down[4d x d] bias[d],
+//   final norm[2d]. s counts the patches and the class token. Matrices are stored input by output.
+
+// Gaussian error linear unit. The error function is that of Abramowitz and Stegun 7.1.26 (error below 1.5e-7).
+fn gelu(v: f32) -> f32 {
+    let x: f64 = v as f64;
+    let mut a: f64 = x*0.7071067811865476;
+    if a < 0.0 { a = 0.0 - a; }
+    if a > 5.0 { if x > 0.0 { return v; } return 0.0; }
+    let t: f64 = 1.0/(1.0 + 0.3275911*a);
+    let tail: f64 = t*(0.254829592 + t*(0.0 - 0.284496736 + t*(1.421413741 + t*(0.0 - 1.453152027 + t*1.061405429))))*fexp(0.0 - a*a);
+    if x > 0.0 { return (x*(1.0 - 0.5*tail)) as f32; }
+    (x*0.5*tail) as f32
+}
+fn least(a: i64, b: i64) -> i64 { if a < b { return a; } b }
+// The same as linear_map for large matrices, in blocks of 32 inputs by 256 outputs that stay in the cache.
+fn dense_map(m: i64, a: i64, b: i64, x: *mut f32, w: *const f32, at: i64, y: *mut f32) {
+    let mut r: i64 = 0;
+    while r < m {
+        let mut h: i64 = 0;
+        while h < b { wf(y, r*b+h, rf(w, at + a*b + h)); h = h + 1; }
+        r = r + 1;
+    }
+    let mut hb: i64 = 0;
+    while hb < b {
+        let n: i64 = least(256, b - hb);
+        let mut kb: i64 = 0;
+        while kb < a {
+            let ke: i64 = least(kb + 32, a);
+            r = 0;
+            while r < m {
+                let o: i64 = r*b + hb;
+                let mut k: i64 = kb;
+                while k + 8 <= ke {
+                    let i: i64 = r*a + k;
+                    let v0: f32 = mf(x, i);
+                    let v1: f32 = mf(x, i+1);
+                    let v2: f32 = mf(x, i+2);
+                    let v3: f32 = mf(x, i+3);
+                    let v4: f32 = mf(x, i+4);
+                    let v5: f32 = mf(x, i+5);
+                    let v6: f32 = mf(x, i+6);
+                    let v7: f32 = mf(x, i+7);
+                    let c0: i64 = at + k*b + hb;
+                    let c1: i64 = c0 + b;
+                    let c2: i64 = c1 + b;
+                    let c3: i64 = c2 + b;
+                    let c4: i64 = c3 + b;
+                    let c5: i64 = c4 + b;
+                    let c6: i64 = c5 + b;
+                    let c7: i64 = c6 + b;
+                    let mut h: i64 = 0;
+                    while h < n {
+                        wf(y, o+h, mf(y, o+h) + (v0*rf(w, c0+h) + v1*rf(w, c1+h) + v2*rf(w, c2+h) + v3*rf(w, c3+h)
+                            + v4*rf(w, c4+h) + v5*rf(w, c5+h) + v6*rf(w, c6+h) + v7*rf(w, c7+h)));
+                        h = h + 1;
+                    }
+                    k = k + 8;
+                }
+                while k < ke {
+                    let v: f32 = mf(x, r*a + k);
+                    let c: i64 = at + k*b + hb;
+                    let mut h: i64 = 0;
+                    while h < n { wf(y, o+h, mf(y, o+h) + v*rf(w, c+h)); h = h + 1; }
+                    k = k + 1;
+                }
+                r = r + 1;
+            }
+            kb = kb + 32;
+        }
+        hb = hb + 256;
+    }
+}
+// y = layer norm of the s rows of x, with gain and shift at w[at..at+2d].
+fn layer_norm(s: i64, d: i64, x: *mut f32, w: *const f32, at: i64, y: *mut f32) {
+    let mut r: i64 = 0;
+    while r < s {
+        let o: i64 = r*d;
+        let mut m: f64 = 0.0;
+        let mut k: i64 = 0;
+        while k < d { m = m + (mf(x, o+k) as f64); k = k + 1; }
+        m = m/(d as f64);
+        let mut v: f64 = 0.0;
+        k = 0;
+        while k < d { let e: f64 = (mf(x, o+k) as f64) - m; v = v + e*e; k = k + 1; }
+        let f: f32 = (1.0/sqrt(v/(d as f64) + 0.000001)) as f32;
+        let c: f32 = m as f32;
+        k = 0;
+        while k < d { wf(y, o+k, (mf(x, o+k) - c)*f*rf(w, at+k) + rf(w, at+d+k)); k = k + 1; }
+        r = r + 1;
+    }
+}
+// Self-attention of one head: c channels from column o of q, k and v, which lie side by side in rows of 3d.
+fn self_attend(s: i64, d: i64, c: i64, o: i64, x: *mut f32, kt: *mut f32, a: *mut f32, y: *mut f32) {
+    let f: f32 = (1.0/sqrt(c as f64)) as f32;
+    let mut j: i64 = 0;
+    while j < s {
+        let mut g: i64 = 0;
+        while g < c { wf(kt, g*s+j, mf(x, j*3*d + d + o + g)*f); g = g + 1; }
+        j = j + 1;
+    }
+    let mut i: i64 = 0;
+    while i < s {
+        let q: i64 = i*3*d + o;
+        j = 0;
+        while j < s { wf(a, j, 0.0); j = j + 1; }
+        let mut g: i64 = 0;
+        while g + 4 <= c {
+            let v0: f32 = mf(x, q+g);
+            let v1: f32 = mf(x, q+g+1);
+            let v2: f32 = mf(x, q+g+2);
+            let v3: f32 = mf(x, q+g+3);
+            let b: i64 = g*s;
+            j = 0;
+            while j < s { wf(a, j, mf(a, j) + v0*mf(kt, b+j) + v1*mf(kt, b+s+j) + v2*mf(kt, b+s+s+j) + v3*mf(kt, b+s+s+s+j)); j = j + 1; }
+            g = g + 4;
+        }
+        let mut top: f32 = mf(a, 0);
+        j = 1;
+        while j < s { if mf(a, j) > top { top = mf(a, j); } j = j + 1; }
+        let mut total: f64 = 0.0;
+        j = 0;
+        while j < s { let v: f64 = fexp((mf(a, j) - top) as f64); total = total + v; wf(a, j, v as f32); j = j + 1; }
+        let u: f32 = (1.0/total) as f32;
+        let z: i64 = i*d + o;
+        g = 0;
+        while g < c { wf(y, z+g, 0.0); g = g + 1; }
+        j = 0;
+        while j < s {
+            let w: f32 = mf(a, j)*u;
+            let b: i64 = j*3*d + d + d + o;
+            g = 0;
+            while g < c { wf(y, z+g, mf(y, z+g) + w*mf(x, b+g)); g = g + 1; }
+            j = j + 1;
+        }
+        i = i + 1;
+    }
+}
+// out[i, 0..d] = class token of image i after the last norm. Work arrays: h and y hold s*d, x and wide s*4d
+// (at least s*f), kt s*(d/heads) and a s values.
+pub fn vision_encoder(lo: i64, hi: i64, d: i64, heads: i64, depth: i64, s: i64, f: i64, image: *const f32, p: *const f32,
+                      h: *mut f32, y: *mut f32, x: *mut f32, wide: *mut f32, kt: *mut f32, a: *mut f32, out: *mut f32) {
+    let n: i64 = s - 1;
+    let c: i64 = d/heads;
+    let mut i: i64 = lo;
+    while i < hi {
+        let mut k: i64 = 0;
+        while k < n*f { wf(x, k, rf(image, i*n*f + k)); k = k + 1; }
+        dense_map(n, f, d, x, p, 0, y);
+        let cls: i64 = f*d + d;
+        k = 0;
+        while k < d { wf(h, k, rf(p, cls+k) + rf(p, cls+d+k)); k = k + 1; }
+        k = 0;
+        while k < n*d { wf(h, d+k, mf(y, k) + rf(p, cls+d+d+k)); k = k + 1; }
+        let mut at: i64 = cls + d + s*d;
+        let mut layer: i64 = 0;
+        while layer < depth {
+            layer_norm(s, d, h, p, at, y);
+            at = at + d + d;
+            dense_map(s, d, 3*d, y, p, at, x);
+            at = at + 3*d*d + 3*d;
+            let mut b: i64 = 0;
+            while b < heads { self_attend(s, d, c, b*c, x, kt, a, y); b = b + 1; }
+            dense_map(s, d, d, y, p, at, x);
+            at = at + d*d + d;
+            k = 0;
+            while k < s*d { wf(h, k, mf(h, k) + mf(x, k)); k = k + 1; }
+            layer_norm(s, d, h, p, at, y);
+            at = at + d + d;
+            dense_map(s, d, 4*d, y, p, at, wide);
+            at = at + 4*d*d + 4*d;
+            k = 0;
+            while k < s*4*d { wf(wide, k, gelu(mf(wide, k))); k = k + 1; }
+            dense_map(s, 4*d, d, wide, p, at, x);
+            at = at + 4*d*d + d;
+            k = 0;
+            while k < s*d { wf(h, k, mf(h, k) + mf(x, k)); k = k + 1; }
+            layer = layer + 1;
+        }
+        layer_norm(1, d, h, p, at, y);
+        k = 0;
+        while k < d { wf(out, i*d+k, mf(y, k)); k = k + 1; }
+        i = i + 1;
+    }
+}
 fn main() {}
